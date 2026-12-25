@@ -1,0 +1,18 @@
+﻿# run_sf transcript 2026-12-26T00:44:45
+[T+  0s] [*] adb: E:\AndroidStudio\platform-tools\adb.exe
+[T+  0s] [*] serial: <device-serial>  attempts=5  poll=7s x 9
+[T+  0s] [*] transcript: H:\解锁\Huawei\0_Root\run_sf_20261226_004445.log
+[T+  0s] [+] device online
+[T+  0s] [*] === attempt 1/5 ===
+[T+  1s] [*] launched cl_root -> /data/local/tmp/v1.log
+[T+  8s] [*] poll 1/9 ( 11%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 15s] [*] poll 2/9 ( 22%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 22s] [*] poll 3/9 ( 33%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 30s] [*] poll 4/9 ( 44%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 37s] [*] poll 5/9 ( 56%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 44s] [*] poll 6/9 ( 67%)  log: scanned range 0 (up to pfn 0xdfefd)
+[T+ 51s] [*] poll 7/9 ( 78%)  log: su daemon (in-process) ready pid=8612 socket=/data/local/tmp/temp_su.sock
+[T+ 51s] [+] ROOT marker found on attempt 1
+[T+ 51s] [*] waiting 6s for su daemon ...
+[T+ 58s] [+] MODULE LOADED: kernelsu 593920 0 - Live 0x0000000000000000 (O)
+[T+ 58s] [*] device log kept at /data/local/tmp/v1.log

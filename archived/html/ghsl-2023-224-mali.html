@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GHSL-2023-224: Freed GPU memory access in Arm Mali GPU driver - CVE-2023-6241</title>
+<style>
+body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; line-height: 1.7; max-width: 900px; margin: 0 auto; padding: 24px; }
+img { max-width: 100%; height: auto; }
+pre { overflow-x: auto; background: #f6f8fa; padding: 12px; }
+code { font-family: Consolas, "Courier New", monospace; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #ccc; padding: 4px 8px; }
+blockquote { border-left: 4px solid #ddd; margin: 0; padding-left: 12px; color: #555; }
+.meta { color: #555; font-size: 0.9em; }
+.note { color: #777; font-size: 0.85em; }
+</style>
+</head>
+<body>
+<article>
+<h1>GHSL-2023-224: Freed GPU memory access in Arm Mali GPU driver - CVE-2023-6241</h1>
+<p class="meta">来源：<a href="https://securitylab.github.com/advisories/GHSL-2023-224_Arm_Mali/">https://securitylab.github.com/advisories/GHSL-2023-224_Arm_Mali/</a><br>作者：GitHub Security Lab（Man Yue Mo）<br>日期：2024-03-21<br>归档日期：2026-12-26（GitHub Security Lab）</p>
+
+<h2>Coordinated Disclosure Timeline</h2>
+<ul>
+<li>2023-11-15: Reported issue to Arm security team</li>
+<li>2023-11-23: Arm security team confirmed the vulnerability and assigned CVE-2023-6241 to the vulnerability</li>
+<li>2024-03-04: Vulnerability discloses as <a href="https://developer.arm.com/Arm%20Security%20Center/Mali%20GPU%20Driver%20Vulnerabilities#Technical-Specifications">CVE-2023-6241</a> and included in <a href="https://source.android.com/docs/security/bulletin/2024-03-01">Android security bulletin in March</a>.</li>
+</ul>
+<h2>Summary</h2>
+<p>GPU memory in the Arm Mali GPU can be accessed after it is freed</p>
+<h2>Project</h2>
+<p>Arm Mali</p>
+<h2>Tested Version</h2>
+<p>Tested on Pixel 8 with November patch</p>
+<h2>Details</h2>
+<h3>Freed GPU memory can be accessed (<code>GHSL-2023-224</code>)</h3>
+<p>This vulnerability exists with the MALI_USE_CSF configuration. It is similar to one that I reported earlier this year where the size of jit memory gets changed during the call to <a href="https://android.googlesource.com/kernel/google-modules/gpu/+/refs/heads/android-gs-shusky-5.15-android14-d1/mali_kbase/mali_kbase_mem.c#4028"><code>kbase_jit_grow</code></a>. When allocating jit memory, if some previously freed memory is reused, then <code>kbase_jit_grow</code> is called from <code>kbase_jit_allocate</code> to grow the memory if necessary. During <code>kbase_jit_grow</code>, both the <code>kbase_gpu_vm_lock</code> and <code>mem_partials_lock</code> are briefly dropped to grow the memory pool (3a and 3b in the following):</p>
+<pre><code>static int kbase_jit_grow(struct kbase_context *kctx,
+ const struct base_jit_alloc_info *info,
+ struct kbase_va_region *reg,
+ struct kbase_sub_alloc **prealloc_sas,
+ enum kbase_caller_mmu_sync_info mmu_sync_info)
+{
+    ...
+  if (!kbase_mem_evictable_unmake(reg-&gt;gpu_alloc))
+    goto update_failed;
+    ...
+  old_size = reg-&gt;gpu_alloc-&gt;nents;                      //&lt;---------1.
+  /* Allocate some more pages */
+  delta = info-&gt;commit_pages - reg-&gt;gpu_alloc-&gt;nents;    //&lt;---------2.
+  pages_required = delta;
+    ...
+  while (kbase_mem_pool_size(pool) &lt; pages_required) {
+    int pool_delta = pages_required - kbase_mem_pool_size(pool);
+    int ret;
+    kbase_mem_pool_unlock(pool);
+    spin_unlock(&amp;kctx-&gt;mem_partials_lock);            //&lt;---------- 3a
+    kbase_gpu_vm_unlock(kctx);                        //&lt;---------- 3b
+    ret = kbase_mem_pool_grow(pool, pool_delta);
+    kbase_gpu_vm_lock(kctx);
+        ...
+</code></pre>
+<p>During this time, a gpu page fault can grow the jit memory via the <a href="https://android.googlesource.com/kernel/google-modules/gpu/+/refs/heads/android-gs-shusky-5.15-android14-d1/mali_kbase/mmu/mali_kbase_mmu.c#709"><code>page_fault_try_alloc</code></a> call, which can change the jit region.</p>
+<pre><code>void kbase_mmu_page_fault_worker(struct work_struct *data)
+{
+    ...
+  page_fault_retry:
+	/* so we have a translation fault,
+	 * let's see if it is for growable memory
+	 */
+  kbase_gpu_vm_lock(kctx);
+    ...
+  spin_lock(&amp;kctx-&gt;mem_partials_lock);
+  grown = page_fault_try_alloc(kctx, region, new_pages, &amp;pages_to_grow, &amp;grow_2mb_pool,
+    prealloc_sas);
+  spin_unlock(&amp;kctx-&gt;mem_partials_lock);
+</code></pre>
+<p>In particular, the committed pages (<code>reg-&gt;gpu_alloc-&gt;nents</code>) of the region may change, causing inconsistency when <code>old_size</code> and <code>delta</code> (1. and 2. in the first code snippet) are used later in <code>kbase_jit_grow</code> to allocate pages and grow the gpu mapping (4 and 5 in the following):</p>
+<pre><code>static int kbase_jit_grow(struct kbase_context *kctx,
+ const struct base_jit_alloc_info *info,
+ struct kbase_va_region *reg,
+ struct kbase_sub_alloc **prealloc_sas,
+ enum kbase_caller_mmu_sync_info mmu_sync_info)
+{
+    ...
+  gpu_pages = kbase_alloc_phy_pages_helper_locked(reg-&gt;gpu_alloc, pool,
+  delta, &amp;prealloc_sas[0]);                                    //&lt;---- 4.
+    ...
+  ret = kbase_mem_grow_gpu_mapping(kctx, reg, info-&gt;commit_pages,
+  old_size, mmu_sync_info);                          //&lt;---- 5.
+</code></pre>
+<p>This can be exploited using methods similar to the one in <a href="https://github.blog/2023-04-06-pwning-pixel-6-with-a-leftover-patch/">this</a> and cause freed gpu pages to be accessible.</p>
+<h4>Impact</h4>
+<p>This issue can be exploited to allow untrusted applications to gain arbitrary kernel code execution. This can be exploited even on devices with Memory Tagging Extension (MTE) enabled (both kernel and userspace).</p>
+<h2>CVE</h2>
+<ul>
+<li>CVE-2023-6241</li>
+</ul>
+<h2>Credit</h2>
+<p>This issue was discovered and reported by GHSL team member <a href="https://github.com/m-y-mo">@m-y-mo (Man Yue Mo)</a>.</p>
+<h2>Contact</h2>
+<p>You can contact the GHSL team at <code>securitylab@github.com</code>, please include a reference to <code>GHSL-2023-224</code> in any communication regarding this issue.</p>
+
+</article>
+</body>
+</html>

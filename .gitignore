@@ -1,0 +1,27 @@
+# Large device / bootloader images are intentionally not tracked.
+# The COM1.0 image set is documented in savior/README.md (original local paths + public sources).
+**/hisi810_pack/*.img
+**/kirin810_unlock/**/sec_usb_xloader.img
+**/kirin810_unlock/**/sec_usb_xloader2.img
+**/kirin810_unlock/**/sec_fastboot.img
+**/loaders/*.bin
+**/loaders/*.ktl
+**/fastboot_fix/*.bin
+**/bin/loaders/**
+**/*.ktl
+
+# Extracted sources: SukiSU tar and patches are kept; kernel source tar is not tracked.
+SEA_AL00_02_HM_opensource/
+SukiSU-Nova-*/
+harmony3_src/
+root/kernel/SEA_AL00_02_HM_opensource-kernel-4.14.116.tar.gz
+
+# Module signing private key is not tracked (keep a local copy outside the repo).
+root/ksu/modsign/key.pem
+
+# Build artifacts
+**/obj/
+**/__pycache__/
+
+# Raw research logs (curated notes only)
+notes/raw/

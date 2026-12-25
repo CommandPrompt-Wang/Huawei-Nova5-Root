@@ -1,0 +1,3 @@
+https://github.com/penn5/python-adb/archive/patch-2.zip
+pyserial
+lxml

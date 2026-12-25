@@ -1,0 +1,153 @@
+# Bootloader 解锁研究
+
+本文汇总在 SEA-AL00 上尝试过的全部解锁与降级路径，以及通过分区 dump 对锁机制所做的分析。直接解锁（`oem unlock`、华为私钥签名、写入分区）的路径全部不可行；降级在 recovery 路径上被 `vrl` 拒绝。但把这些事实组合起来，存在一条理论上可行的路径——利用 COM1.0 的临时 FB 解锁直接刷入旧固件并移植 USB 驱动补丁——它尚未验证，详见"一条未验证的可行路径"一节。
+
+## 锁的状态
+
+设备启动参数中有 `bootlock=locked userlock=locked verifiedbootstate=green flash.locked=1`。bootloader 的锁分为两层：
+
+- **FB Lock**（fastboot 锁）：控制 fastboot 下能否刷写分区。
+- **USER Lock**（用户锁）：即通常所说的 bootloader 锁，控制系统能否启动未签名的启动镜像。
+
+在通过 COM1.0 加载的 board fastboot 中，`oem lock-state info` 显示 `FB LockState: UNLOCKED` 和 `USER LockState: LOCKED`。这里的 FB 解锁是 RAM 中 board fastboot 的临时状态，重启后失效；`oem get-bootinfo` 返回的 `unlocked` 只反映 FB Lock，容易造成误解。
+
+## 尝试过的解锁路径
+
+| 路径 | 结果 |
+|---|---|
+| `fastboot oem unlock <code>` / `flashing unlock` | `FAILED (remote: 'invalid command')`，stock fastboot 和 board fastboot 都是如此 |
+| Kirin-Tool 的 Unlock Bootloader 功能 | 该功能只对 Kirin 710、970、980、990 开放，810 不在支持列表内；其实现也只是发送 `oem unlock`。工具源码见 [kethily-daniel/Kirin-Tool](https://github.com/kethily-daniel/Kirin-Tool) |
+| `oem poweronlock_unlock` | 返回 OKAY，但锁状态不变 |
+| `oem hwdog certify enc begin` | 返回 FBLOCK 标记和一段十六进制 token；后续需要用华为私钥对 token 签名生成 `slock` 并通过 `flash:slock` 写入，私钥不在设备上 |
+| 用 root 和 `dd` 直接写入 fastboot 分区 | 设备无法开机，通过 COM1.0 恢复，见 [03-com10-rescue.md](03-com10-rescue.md) |
+| [Huawei-Unlock-Tool](https://github.com/werasik2aa/Huawei-Unlock-Tool)（werasik2aa）的解锁流程 | 依赖 EMUI 8/9 的 fastboot 命令，在本机的 board fastboot 中不存在，见下文 |
+| 降级到 EMUI 9.1 后使用旧工具 | 被 `vrl` 拒绝，见下文 |
+
+board fastboot 中可用的 OEM 命令包括 `oem ktoolver`（返回 `Kirin-Tool verify OK`）、`oem get-sn`、`oem get-product-model`、`oem get-build-number`、`oem get_key_version`（`huawei_key_v1`）、`oem oeminforead <name>` 和 `oem check-rootinfo`。stock fastboot 的 OEM 命令集则被大幅裁减。
+
+### Huawei-Unlock-Tool 的流程为何不适用
+
+该工具（[werasik2aa/Huawei-Unlock-Tool](https://github.com/werasik2aa/Huawei-Unlock-Tool)）的 README 要求设备运行 EMUI 8 或 9。阅读其源码后可以确认这个要求与 root 无关，工具本身也不需要 root。它的 Kirin 解锁流程是：通过 IDT/VCOM 把 bootloader 包加载到 RAM 并进入 board fastboot，然后依次尝试三种方式解除 FB Lock：发送 `getvar:nve:FBLOCK@` 加 1 字节写 nvme；发送 `oem hwdog certify set 1`；发送 `oem backdoor set 1`。之后再用 `getvar:nve:WVLOCK@` 和 `getvar:nve:USRKEY@` 写入解锁码。
+
+这三种方式针对的都是 EMUI 8/9 时代的 bootloader 行为。在本机的 board fastboot 镜像中搜索字符串，`backdoor` 不存在，成功写入 nvme 时应答的 `set nv ok` 也不存在；`oem hwdog certify set` 虽然存在，但需要与 `slock` 配合。即使写入 nvme 成功，当前系统（HarmonyOS 2.0）的 bootloader 也不再读取 nvme 中的 WVLOCK 和 USRKEY，而是使用 `oeminfo` 中的密钥和 RSA 校验。因此有 root 也无法让这套流程生效。
+
+### Kirin-Tools 刷旧固件保持解锁的方案
+
+一篇知乎文章（[《借助HiSuite Proxy与Kirin-Tools，实现华为麒麟设备系统降级、无解锁码解锁BL并刷入GSI安卓镜像》](https://zhuanlan.zhihu.com/p/2093827976853041468)，作者 flanto）描述了另一种做法：先在 COM1.0 中用 Kirin-Tools 解锁 fastboot，然后立即用这个临时解锁的 fastboot 执行 Full OTA Flash 刷入 EMUI 9.1 固件，刷完后进入 eRecovery 恢复出厂设置。作者认为较新的系统会在重启时把锁恢复为锁定状态，而旧系统不会，因此解锁状态可以在旧系统上保持。作者的设备是 Mate 10 Pro（Kirin 970）。
+
+这个方案没有在 810 上验证过。它与本研究已排除的路径的区别在于：降级由 fastboot 直接写入分区，不经过 recovery 的版本检查，有可能绕开此前卡住 dload 和 HiSuite Proxy 的那一道校验。但它面临三个风险。第一，810 的 eFuse 已熔断，EMUI 9.1 的内核没有配套的 USB 驱动，刷入后 USB 2.0、快充和 fastboot 连接很可能失效，之后只能依靠工程线和 COM1.0 操作。第二，旧 bootloader 能否在当前 `vrl` 和 AVB 状态下启动尚未验证。第三，作者也说明一旦升级回较新系统，锁会被恢复，所以即使成功也只是停留在旧系统上的解锁。
+
+## 降级相关的尝试与限制
+
+| 方式 | 结果 |
+|---|---|
+| dload 强刷 EMUI 9.1.1.185 | 提示"升级包版本号信息校验失败"；签名、型号和包完整性检查都已通过，只在版本比较处被拒绝 |
+| HiSuite Proxy v3.0 + HiSuite 10.x | 卡在"刷入 Recovery"被拒绝 |
+| HiSuite 官方回滚 | 只能回到 102.0.0.291 |
+
+三次尝试失败后设备都保持 `verifiedbootstate=green` 和分区完整性为 2，没有留下不一致状态。HiSuite 的流程是先替换 recovery 分区再由新 recovery 刷写系统，recovery 镜像被拒绝说明版本检查位于引导链的最底层。
+
+另外两个与降级相关的限制来自 eFuse。本机 eFuse 已熔断，而 Kirin 980 之后的机型在 2021 年 7 月的更新中改变了 USB PHY 的电源控制逻辑：BootROM 和 xloader 在检测到熔断后会设置 VREGBYPASS，新固件中有对应的恢复代码，旧固件没有。因此把已熔断的设备降到旧版本后，COM1.0 只能依靠工程线枚举，USB 2.0、快充和 fastboot 连接都会失效，除非该旧版本存在包含新驱动的后编译内核。
+
+## 一条未验证的可行路径
+
+上述结论都基于"直接降级"或"直接解锁"的尝试，全部失败。但把已有的事实组合起来，存在一条理论可行、尚未验证的路径：
+
+1. 通过 COM1.0 进入 board fastboot，获得临时的 FB 解锁（本文前面的研究已验证这一步可行）。
+2. 用这个临时解锁的 fastboot 执行 Full OTA Flash，把 EMUI 9.1 固件直接写入分区。这个方式不经过 recovery，可能绕开 dload 和 HiSuite 都被拒的那道版本检查——此前 vrl 的结论只在这些 recovery 路径上验证过。
+3. 刷完后进入 eRecovery 恢复出厂设置，系统即可启动到 EMUI 9.1。此时 bootloader 的锁定判定回到旧逻辑，FB 解锁状态可以保持。
+4. 把 HarmonyOS 2.0 内核中处理 VREGBYPASS 的 USB 驱动代码回移植到 EMUI 9.1 的 4.9.154 内核，重新编译并刷入，恢复 USB 2.0 和快充。荣耀 20 系列的 EMUI 9.1 和 Mate 30 系列的 EMUI 10.0 存在过这类官方后编译内核，证明驱动补丁的移植在原理上可行。
+
+这条路径的未知之处在于两点。一是旧 bootloader 能否在当前 `vrl` 和 AVB 状态下完成启动，这取决于版本下限是否如猜想的那样存放在普通世界可读的分区中（见"锁状态的存放位置"一节），而 fastboot 写入不经过 recovery 检查。二是 fastboot 的可用性问题：即使 USB 2.0 驱动补丁解决了系统内的 USB，fastboot 阶段的 USB 由 bootloader 自身提供，旧 bootloader 在熔断机上能否枚举 USB 没有验证过，届时大概率仍需要工程线配合 COM1.0 来完成后续刷写操作。此外，整套流程只要中途升级回较新系统，锁定状态就会被恢复，因此设备只能停留在降级后的系统上。
+
+还有一个不确定因素：降级到 EMUI 9.1 之后，传统上用于解锁的 nvme WVLOCK/USRKEY 里已经没有当年的解锁码了——系统升级到新固件时，这对值已被覆盖为 `0x55` 占位，大概率无法找回。不过 nvme 没有已知的签名校验，root 下写入任意值即可；能否借此解锁取决于 9.1 bootloader 的校验是否与芯片内数据绑定，属于可实验验证的问题。降级能确定保持的是 COM1.0 临时 FB 解锁的状态。
+
+本研究的原始动机之一就是降级到 EMUI 9.1 以使用旧版解锁工具。这条路径没有验证过，主要原因是验证成本：整个过程需要拆机操作，中途刷写失败可能需要再次救砖，而且驱动补丁的移植本身需要投入大量时间。思路已经完整记录在本文中，留待后续有条件时验证。
+
+## 降级包存档
+
+考虑到华为可能修补降级通道（例如停止对旧版本包的校验放行、下架固件下载源），或者固件下载站点失效，已将研究中用到的降级包存档到百度网盘：
+
+> **Huawei-ROM**（百度网盘分享）  
+> 链接：<https://pan.baidu.com/s/5U-t9G8jFLkNu7kT4p0J-cQ>
+
+如果这个链接被神秘力量拿下，请在本仓库提交 issue 告知，以便重新分享。
+
+存档内容包括本研究使用的 HarmonyOS 2.0.291 组合包（dload 包与零售全量包，`vrl` 版本下限对应的官方回滚目标），以及供降级解锁研究使用的 EMUI 9.1 包（`SEA-AL00` 的 9.1.1.185 等）。这些包的镜像格式和 `UPDATE.APP` 条目结构见 [appendix/2026-11-13-fastboot-static-analysis.md](appendix/2026-11-13-fastboot-static-analysis.md)。
+
+同一下载链接还存档了因过大无法一并上传的 HarmonyOS 内核源码压缩包 `SEA_AL00_02_HM_opensource-kernel-4.14.116.tar.gz`（SHA256 `4bbc5b6f7a2323f9ab71be99aed19b91587ba9e1151d3a093a0a3945b6b25401`），供重新构建 `kernelsu.ko` 使用；仓库中只保留 4.14 适配代码与 SukiSU 源码 tar。
+
+需要说明这一降级方式的前提与风险。HiSuite 的回滚流程需要华为服务器下发版本对照表并放行旧版本包的校验，设备侧软件没有主动阻止旧版本的能力；因此只要系统没有更新、也没有接收过华为下发的签名热补丁，通过华为手机助手（国际版）就能完成降级。反过来说，华为完全可以通过向存量设备下发签名热补丁的方式，在设备侧增加对降级的拒绝逻辑，使存量设备也失去这条通道——这与它此前通过更新收紧 COM1.0、`oem unlock` 的做法是同一思路。本机实测中 HiSuite 官方回滚只能到 102.0.0.291，这个限制来自服务器端的版本支持范围；如果服务器端策略将来进一步收紧，存档的本地包配合 HiSuite Proxy 仍可绕过在线校验继续降级，这也是存档它们的意义所在。
+
+在不更换内核的前提下，理论上也可以为 SEA-AL00 适配 LineageOS：内核部分使用华为开源的 4.14.116 源码树（本仓库 `root/kernel/` 已包含），vendor 使用设备上的 HarmonyOS 2.0 固件。难点在华为的私有 HAL（相机、RIL、指纹、传感器等）与 GSI 的兼容性，需要逐个 HAL 做适配。这项工作本次没有开展，但没有原理上的障碍，如果后续有时间和精力，可以基于本仓库的内核源码与 exploit 成果继续。
+
+需要注意的是，这条路线有一个额外前提：HarmonyOS 2.0 内核中处理 VREGBYPASS 的 USB 驱动代码必须一并带入 LineageOS 的内核里，否则 USB 2.0、快充和 fastboot 连接会像降级到旧固件时一样失效（原因见"降级相关的尝试与限制"一节）。SEA-AL00 的官方内核就是 HarmonyOS 2.0 的 4.14.116，驱动代码现成，编内核时保留即可，真正的工作量仍在 HAL 适配上。
+
+另外，一旦 BL 处于解锁状态，boot 分区就不再受 AVB 强制校验的约束，可以用 Magisk 之类的方案 patch 内核镜像：修改内核中处理 VREGBYPASS 的逻辑，使其在熔断机上不再关闭 USB PHY；fastboot 阶段的行为如果同样受此控制，也可以在 patch 范围内恢复。也就是说，"解锁 + patch 内核"这条组合可以同时完成降级路线里第 4 步要做的驱动修复，而不需要完整地回移植驱动代码。这也是临时解锁与永久解锁在结果上的一个实质差别：解锁后，内核镜像变得可修改，很多此前只能靠换固件解决的问题都多了一条 patch 的路径。
+
+## 锁状态的存放位置
+
+在获得 root 之后，对设备上的 25 个相关分区做了完整 dump（约 302 MB），并与两周前的备份对比。`bl2`、`trustfirmware`、`teeos`、`vrl`、`vrl_backup`、`certification`、`misc`、`bootfail_info` 没有变化；`fastboot`、`oeminfo` 和 `nvme` 有变化，但 `nvme` 的变化只涉及 RTC、电池和温度记录。
+
+### nvme 中的旧项目
+
+`nvme` 中仍保留 FBLOCK、WVLOCK、USRKEY 三个 NV 项目，每个项目有多份副本。FBLOCK（NV 索引 0x138）的值为 1，表示锁定；WVLOCK 和 USRKEY（索引 0x13b）的值为 `0x55` 占位。这些项目在 EMUI 8/9 时代用于存放解锁状态，当前的 bootloader 不再读取它们。
+
+这里有一个值得注意的历史包袱。在 EMUI 8/9 时代，`oem unlock <code>` 的解锁流程会把用户持有的 16 位解锁码写入 WVLOCK/USRKEY，解锁状态由这对值承载。从 Kirin 970 起校验改走 `oeminfo` 的 HWSB/RSA，到了 HarmonyOS 2.0 时代，nvme 里的这对值只剩下 `0x55` 占位——也就是说，在系统升级的过程中，原本记录解锁码的 NV 数据已经被新固件覆盖，当年的解锁码大概率无法找回。
+
+不过与 `fastboot` 等受签名保护的分区不同，nvme 没有已知的分区级签名校验，root 下可以对它写入任意内容。因此降级到 EMUI 9.1 后，解锁码丢失并不妨碍尝试 nvme 解锁：直接写入任意值再走 `oem unlock` 流程即可。
+
+这能否奏效取决于两个未验证的问题：一是 EMUI 9.1 的 bootloader 校验解锁码时是否只比对这个值本身（如果是，写入什么都能过），还是与芯片内的派生数据（如 die ID、RPMB 或安全核中的记录）做绑定校验（如果是，任填的码会被拒绝）；二是 HarmonyOS 2.0 期间是否通过热补丁或 `oeminfo` 里的新状态项留下过"曾经锁定"的记录，使降级后的旧 bootloader 拒绝任何 nvme 解锁。这两个问题都可以在拿到 root 的前提下通过实验回答（先 dump 完整 nvme 与安全状态、在降级后的 9.1 上写入试探值并观察 `oem unlock` 的报错行为），本研究未做实验。
+
+### oeminfo 中的状态项
+
+`oeminfo` 以 item 表的形式组织，每项有名称和值。与锁定相关的项目有 `verified-state`（索引 0x203）、`fblock`（0x206）、`userlock`（0x207）和 `check-su`（0x208），当前值全部为 0。board fastboot（EMUI 9 版本）中的 `hwdog_certify` 代码读取的是 0x208。这些是旧方案的 item，0x206 和 0x207 的值与当前实际锁定状态并不对应，说明当前 bootloader 的判定不依赖它们。
+
+### bl2 的日志
+
+stock 固件的 `bl2`（4 MiB）代码区是加密的，但保留了大量明文日志字符串，其中包含锁定检查的关键信息：
+
+```
+get_oeminfo: oeminfo read id = 1520
+ERROR: oeminfo index 1520 not find
+hwdog_certify.lock_state.fb_lock_stat = 1
+hwdog_certify.lock_state.user_lock_stat = 0
+hwdog_certify.lock_state.check_root_stat = 0
+hwdog_certify.lock_state.check_sign_stat = 0
+[fastboot]: get_poweronlockflag, line:1087 :begin get oeminfo data
+get_oeminfo: oeminfo read id = 88
+```
+
+由此可知，当前 bootloader 的 `hwdog_certify` 逻辑读取 `oeminfo` 的 1520 号 item，`get_poweronlockflag` 读取 88 号 item。但在 dump 出的普通 `oeminfo` 中找不到这两个 item，对应的索引值在整个文件中都没有出现。这说明锁定判定所需的数据不存放在普通世界可读的 `oeminfo` 中，更可能位于安全世界（TEE、trustfirmware 或安全存储）。`bl2` 中没有 `oem unlock` 字符串，印证了该命令已被移除。
+
+### stock fastboot 与 board fastboot
+
+stock 固件的 `fastboot` 分区（12 MiB）是加密的 secure image，无法分析。而通过 COM1.0 加载的 board fastboot（3,044,352 字节，EMUI 9 版本）是未加密的 AArch64 程序，可以用来参考同一代硬件上 fastboot 的实现。它包含 `oem unlock`、`oem hwdog certify enc begin`、`slock`、`oem hwdog certify set`、`oem relock`、`flashing lock`、`poweronlock` 等命令字符串，以及 `huawei_fblock: PHONE_RELOCKED` 这样的回锁日志。
+
+需要注意，board fastboot 与 stock 2.0.291 的 bootloader 不是同一版本，它读取的锁定 item 和校验方式都属于旧方案，只能作为参考。
+
+## RSA 校验的分析
+
+board fastboot 中的签名校验由华为的 SecAPI 完成，相关函数名包括 `sec_crypto_rsa_prim_encrypt`、`rsa_pkcs1_type1_padding_check`、`common_crypto_hash`、`common_pkcs5_pbkdf`、`data_set_SHA256_RSA_check_kp`、`signature_verify`、`data_RSA_public_decrypt` 以及与 PBK 相关的 `data_PBK_enc`、`set_buf_for_PBK`、`add_hun_for_PBK`。
+
+从这些函数名可以判断，解锁码和 `slock` 的校验采用的是带 PKCS#1 type 1 填充检查的 RSA 签名，摘要算法为 SHA-256；指数很可能是 65537（`oeminfo` 中 `0x010001` 出现了 13 次）。PBK 和 PBKDF 相关函数对应旧的 16 位解锁码校验路径。SecAPI 的命名方式和错误信息（`SecAPI: %s: RSA PKCS1 encrypt failed`）表明它可能只是普通世界的接口层，实际的密码运算在安全世界中执行。
+
+针对这套机制可以得出以下判断：
+
+- RSA 算法本身没有可利用的弱点：指数不是 3，有填充检查，有摘要，不是裸 RSA。可能存在的问题只会在实现细节中，例如填充检查是否完整、摘要比较是否严格、`slock` 长度处理是否正确、签名是否同时覆盖 token、设备序列号和锁状态。
+- `oem hwdog certify enc begin` 返回的 token 是设备生成的挑战值，是公开信息。设备随机数质量的影响仅限于 token，而 token 本身不是密钥。
+- 用于验证的 HWSB 公钥在设备上，用于签名的私钥在华为的签名服务中。用 `huawei` 之类的字典去"猜测" RSA 私钥在密码学上不成立：RSA 私钥是两个大素数的乘积关系，与口令无关。只有当密钥对本身由可预测的种子在设备上生成时，这类攻击才有意义，而现有证据表明 HWSB 是华为的生产级公钥。
+- 旧解锁码路径属于口令类校验，但官方解锁码服务于 2018 年 5 月关闭，而且 EMUI 9.1.1 之后的固件把 USER Lock 固定为锁定，这条路径在当前系统上无法使用。
+
+## 结论
+
+永久解锁目前没有可行途径，原因可以归纳为四点：
+
+1. `oem unlock` 已从 bootloader 中移除，USER Lock 在系统侧固定为锁定。
+2. FB Lock 的解除依赖华为私钥签名的 `slock`，设备上只有公钥。
+3. 新版 bootloader 的锁定判定数据不在普通世界可读的分区中，Android 侧的 root 无法读取或修改。
+4. 降级到旧固件的路径被 `vrl` 阻断，而且即使成功，熔断的设备也会失去正常的 USB 功能。
+
+其中第 1、2、3 点是硬性限制，没有绕过办法。第 4 点存在"临时解锁 fastboot + fastboot 直接刷旧固件 + 移植新 USB 驱动"的组合路径（见上文），理论上可行但尚未验证，验证成本较高。
+
+尚可继续的研究方向有两个。一是反汇编 board fastboot 中 `hwdog_certify`、`huawei_certify` 和 SecAPI 的调用，检查填充、摘要和签名覆盖范围是否存在实现缺陷；二是研究安全世界本身，这需要 TEE 或 trustfirmware 的漏洞，难度远高于内核提权。两者都不在当前研究范围内。

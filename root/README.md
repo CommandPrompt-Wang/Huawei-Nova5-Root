@@ -1,0 +1,58 @@
+# root/ — 临时 root 方案
+
+本目录包含在 SEA-AL00（Kirin 810，内核 4.14.116，HarmonyOS 2.0.291）上获得临时 root 所需的全部文件。方案由两部分组成：`cl_root` 利用 CVE-2023-6241 获得任意物理读写和 root 凭据，并在同一次运行中把签名后的 SukiSU-Nova 模块 `kernelsu_signed.ko` 装入运行中的内核；模块随后通过 sucompat 为管理器和 `adb shell` 提供 `su`。技术细节见 [notes/05-kernel-exploit.md](../notes/05-kernel-exploit.md) 与 [notes/06-kernelsu-late-load.md](../notes/06-kernelsu-late-load.md)。
+
+模块不写入任何分区，重启后消失；`/data/adb/ksud` 与允许列表在普通重启后保留，只有恢复出厂设置才会丢失。
+
+## 文件说明
+
+| 路径 | 内容 |
+|---|---|
+| `exploit/cl_root.c`、`exploit/cl_root` | 提权 exploit 的源码和 aarch64 可执行文件（34,728 字节，SHA256 `63729829EFDB75FCF884FE8C6858FC9B799139314EFD55343E3AF66E57A30A61`）。在同一次运行中完成提权、向内核密钥环添加证书、以 `allow_shell=1` 加载模块，最后调用 `setresuid` 获得带 HKIP 许可的 root；进入 su daemon 前清零窗口 PTE。 |
+| `exploit/deploy_ksu3.ps1` | 循环执行 exploit，直到 `/proc/modules` 中 `kernelsu` 达到 `Live`。每轮最长等待 100 秒，默认最多 10 轮。 |
+| `exploit/run_sf.ps1` | 单次执行 exploit 并轮询日志的脚本，`deploy_ksu3.ps1` 调用它。只检查模块是否加载，不运行 `xqsu`。 |
+| `exploit/xqsu.c`、`exploit/xqsu` | 早期使用的 su 客户端，连接 exploit 进程内的 su 守护进程。模块加载后不要再使用，原因见"注意事项"。 |
+| `ksu/modsign/` | 签名后的模块 `kernelsu_signed.ko`（5,360,850 字节，SHA256 `1EB20B15F14FB95D19C75F182E2506CDC0D230CE6950FE147135DEBF3061AD30`）、未签名的 `kernelsu.ko`，以及签名证书 `cert.der`、`cert.pem` 和签名 `ksu_sig.der`、`sig.der`；私钥 `key.pem` 不随仓库。 |
+| `ksu/ksud-aarch64` | SukiSU-Nova v3.0.0 发布的 ksud（8,704,240 字节，SHA256 `61E81CE1D1508E2EDBF9BCD2EC7BB5535BD4856F009509194F808631AE2E908F`），设备上位于 `/data/adb/ksud`。 |
+| `ksu/scripts/` | 适配 4.14 内核时使用的调试和补丁脚本。 |
+| `ksu/tests/` | 适配过程中的测试程序：`hello.ko` 及其加载器 `keyadd`、`ksu_fdtest`、`sucheck`、`sudirect` 等。 |
+| `kernel/` | SukiSU 源码压缩包和 4.14 适配代码；内核源码 tar 不随仓库，见 [kernel/README.md](kernel/README.md)。 |
+| `manager/manager_base.apk` | 设备上安装的管理器应用（v3.0.0，35000-6）的备份。 |
+| `state/allowlist.bin` | 设备上 `/data/adb/ksu/.allowlist` 的备份，其中包含 `com.android.shell`。 |
+| `screenshots/` | 管理器显示"越狱模式"的截图。 |
+| `logs/` | 成功加载模块时的 exploit 运行日志。 |
+| `archive/` | 早期的两阶段加载脚本。 |
+
+## 恢复 root
+
+设备重启后，在仓库根目录运行：
+
+```powershell
+.\get-root.ps1 -Serial <your-device-serial>
+```
+
+`<your-device-serial>` 换成 `adb devices` 第一列；仓库中的设备序列号已脱敏。脚本推送 exploit、模块和证书，循环执行 exploit，实时输出完整日志，直到 `/proc/modules` 中 `kernelsu` 达到 `Live`，随后验证 `su -c id`、`allow_shell` 和 ksud。也可以手动完成：
+
+```powershell
+adb push root\exploit\cl_root /data/local/tmp/cl_root
+adb push root\ksu\modsign\kernelsu_signed.ko /data/local/tmp/kernelsu_signed.ko
+adb push root\ksu\modsign\cert.der /data/local/tmp/cert.der
+adb shell chmod 755 /data/local/tmp/cl_root
+.\root\exploit\deploy_ksu3.ps1 -Serial <your-device-serial> -MaxRounds 12
+adb shell 'su -c id'
+```
+
+两点说明：
+
+- exploit 单次运行的成功率高（2026-12-26 连续 5 次全新启动测试均一次通过），失败时设备可能重启，脚本会在设备重新上线后继续尝试。
+- 模块刚加载时，`/proc/modules` 中的状态先显示为 `Loading`；此时 `finit_module` 尚未返回，sucompat 未就绪，`su` 会报 `inaccessible or not found`。验证前要等状态变为 `Live`（日志中出现 `finit_module ret=0`）。`get-root.ps1` 等待 `Live` 后再验证；若启动时模块已处于 `Loading`，则等待其变为 `Live`，不会重复加载。
+
+## 注意事项
+
+- **不要运行 `xqsu`，不要结束 `xqroot` 进程。** `xqsu` 是旧客户端，日常使用模块的 `su`；`cl_root` 在进入 su daemon 前会清零窗口 PTE，但 `xqroot` 的 GPU 上下文仍有悬空映射，结束它仍可能导致异常。
+- **`/data/adb/ksud` 必须存在。** 内核的 sucompat 只有在该文件存在时，才把对 `/system/bin/su` 的执行重定向到 ksud；文件缺失时管理器显示"获取 Root 失败"。
+- 管理器如果在模块加载前已启动，界面不会显示"越狱模式"；强制停止并重新打开 `com.sukisu.nova` 即可刷新状态。
+- 管理器首页的"需要更新管理器"提示是因为管理器应用（35000-6，UAPI 6）比内核模块（35204，UAPI 7）旧，不影响功能。
+- 管理器显示的钩子类型"Tracepoint Syscall Redirect"是内核上报的默认值；4.14 上实际使用的是直接替换 `sys_call_table` 表项的方式。
+- `su` 提供的进程域仍是 `u:r:shell:s0`，SELinux 处于 Enforcing 状态，需要特权限定域的操作会被拒绝。能力边界的详细列表见 [notes/06-kernelsu-late-load.md](../notes/06-kernelsu-late-load.md)。
+- `ksu/modsign/key.pem` 是模块签名私钥，请勿公开。

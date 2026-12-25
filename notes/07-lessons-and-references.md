@@ -1,0 +1,72 @@
+# 经验教训与参考资料
+
+## 经验教训
+
+以下结论都经过实测验证，其中多数是先做错了、后来才被推翻的。按主题分类列出。
+
+### 分析方法
+
+- **内核配置以设备二进制中嵌入的 IKCONFIG 为准。** 设备的 `/proc/config.gz` 可读，而早先参考的 `config_target_2023-04` 与之有 5 处实质冲突（`CONFIG_DEBUG_SPINLOCK`、`CONFIG_HW_BINDER_SCHED`、`CONFIG_MPTCP`、`CONFIG_SCHEDSTATS`、`CONFIG_HW_VIP_SEMAPHORE`）。搜索配置项之前先确认它在 4.14 中的名称，例如栈保护在 4.14 中叫 `CONFIG_CC_STACKPROTECTOR`，用 `CONFIG_STACKPROTECTOR` 搜索会得出"没有栈保护"的错误结论。
+- **"进程存活"和"进程崩溃"不能作为定位覆盖点的判据。** 早期曾认为把某个字段写成 0 可以避免崩溃，后来发现三种不同的取值都崩溃在同一地址，说明数据根本没有落到预期的位置。判断依据应当是一个可以解释的崩溃地址和精确的偏移。
+- **"读不到"不等于"检查过且没有问题"。** 对 `/sys` 的扫描曾被认为是干净的，实际上 SELinux 封锁了目录遍历，`find` 返回了 0 个文件。
+- **跨机型的符号地址不能移植。** 两个同代机型有 150,336 个共同符号，其中只有 2 个偏移相同，中位偏差约 452 KB。
+
+### 内核利用
+
+- **rt_mutex 走查不是随机行为。** GhostLock 的公开注释称"走查是随机的"，实际上是因为填充的 `prio` 值（0x100）与 `task->prio` 可能相等，内核在读取 `waiter->lock` 之前就提前返回。把 `prio` 设为 0x7fffffff 后走查稳定触发。
+- **`vmemmap` 的基址参与 KASLR。** `vmemmap` 通过 `memstart_addr` 计算，而后者每次启动随机变化，所以跨重启扫描页结构无法收敛；并且探测未映射地址会 panic 并重启，使已获得的信息作废。
+- **`rb_leftmost` 为 0 时 `BUG_ON` 会解引用空指针**，不会安全返回。
+- **EMUI 9.1 时代的 bootloader 镜像同样是加密的**，更换旧固件不能得到明文的 bootloader 代码。
+- **公开利用依赖的能力要在本机逐项确认。** MRX-W09 方案依赖 `perf_event_open` 和 `/proc/kcore`，本机两者都没有，直接移植必然失败。
+- **物理内存中存在未映射的空洞**（0xE0000000 到 0xFFFFFFFF），访问会导致 panic。任意物理读写只应在已确认的范围内操作，获得 root 后不要再继续扫描。
+- **同一映射窗口中的指针会互相覆盖**，使用时一次只保留一个。
+
+### Bootloader 与分区
+
+- **受保护分区的 `dd` 备份无法用于恢复。** bootloader 校验镜像签名，只有 `UPDATE.APP` 中与设备匹配的原始镜像能够通过校验。恢复设备应准备官方固件包，而不是依赖分区备份。
+- **不要用 root 向 `fastboot`、`vbmeta` 等分区写入非官方镜像**，写入后设备无法启动。
+- **版本回滚检查位于引导链最底层**，recovery 分区同样不允许写入更旧的镜像。
+- **熔断后的设备降级到旧版本会失去正常的 USB 功能**，包括 USB 2.0、快充、fastboot 连接和普通短接进入 COM1.0 的能力，只能依靠工程线。
+- **较新的系统在重启或升级后会把 bootloader 锁恢复为锁定状态**，在旧系统上取得的解锁状态不能延续到新系统。
+
+### COM1.0 加载链
+
+- 熔断机上进入 COM1.0 需要带 10k 电阻的工程线，连接顺序为：先短接测试点，再接手机，最后接电脑。
+- 发送 null 之后必须接回电池，否则 xloader 会停在电池检测阶段。
+- null 完成后必须做一次物理拔插，仅重新打开串口无效；重新连接前要再次短接测试点。
+- 串口写入要分块（每次 64 字节），并且不要设置 DTR/RTS。
+
+### late-load 模块
+
+- exploit 进程 `xqroot` 的页表带有无效 PTE，不能让它 fork 或退出：不要运行 `xqsu`，不要结束该进程。
+- 向 HKIP 保护的 `.rodata` 写入前要先通过 HVC 取消保护，写完后重新注册。
+- `add_key` 和 `finit_module` 必须在 exploit 进程仍持有 `cap_effective` 的阶段完成。
+
+## 参考资料
+
+- CVE-2023-6241：[GHSL-2023-224](https://securitylab.github.com/advisories/GHSL-2023-224_Arm_Mali/)、[上游修复](https://android.googlesource.com/kernel/google-modules/gpu/+/3b9d05436064ad14aa01f73d42e1c7408ab8b6b4%5E%21/)、[原始 exploit](https://github.com/github/securitylab/tree/main/SecurityExploits/Android/Mali/CVE_2023_6241)
+- Dirty Pagetable：[STAR Labs，2025-05](https://starlabs.sg/blog/2025/05-gone-in-5-seconds-how-warn_on-stole-10-minutes/)
+- 华为设备提权参考：[felix021/ghostlock](https://github.com/felix021/ghostlock)、[llccd/temproot-huawei](https://github.com/llccd/temproot-huawei)
+- KernelSU：[SukiSU-Nova](https://github.com/SukiSU-Ultra/SukiSU-Nova)（模块源码在 `root/kernel/sukisu.tar.gz`）
+- BootROM 分析：[TASZK，Kirin 990 BootROM patch](https://labs.taszk.io/articles/post/huawei_kirin990_bootrom_patch/)、[Natsume，Kirin BootROM 及 USB 下载模式](https://blog.natsume324.top/archives/kirin-bootrom-usb-download-mode)
+- COM1.0 工具：[Kirin-Tool](https://github.com/kethily-daniel/Kirin-Tool)、[PotatoNV](https://github.com/mashed-potatoes/PotatoNV)、[Huawei-Unlock-Tool](https://github.com/werasik2aa/Huawei-Unlock-Tool)（仅适用于 EMUI 8/9）
+- 固件：[Huawei Firm Finder](https://professorjtj.github.io/v2/)、[HiSuite Proxy](https://github.com/ProfessorJTJ/HiSuite-Proxy)
+- 降级与解锁流程参考：[知乎，《借助HiSuite Proxy与Kirin-Tools，实现华为麒麟设备系统降级、无解锁码解锁BL并刷入GSI安卓镜像》](https://zhuanlan.zhihu.com/p/2093827976853041468)
+
+上述文章类参考资料的离线存档（HTML 与 Markdown，含图片）见 [archived/README.md](../archived/README.md)。
+
+## 产物索引
+
+| 内容 | 位置 |
+|---|---|
+| 提权 exploit 源码与二进制 | `root/exploit/cl_root.c`、`root/exploit/cl_root` |
+| 一键临时 root 脚本 | `get-root.ps1` |
+| 循环加载脚本 | `root/exploit/deploy_ksu3.ps1`、`root/exploit/run_sf.ps1` |
+| 签名后的内核模块与签名材料 | `root/ksu/modsign/` |
+| ksud | `root/ksu/ksud-aarch64` |
+| 管理器安装包与截图 | `root/manager/`、`root/screenshots/` |
+| 4.14 适配代码 | `root/kernel/patch-4.14/` |
+| 内核源码压缩包 | 不随仓库；百度网盘 Huawei-ROM（链接见 [04-bootloader-unlock.md](04-bootloader-unlock.md) 的"降级包存档"） |
+| exploit 运行日志 | `root/logs/` |
+| COM1.0 工具、驱动与照片 | `savior/` |
+| 原始研究记录 | `notes/appendix/` |

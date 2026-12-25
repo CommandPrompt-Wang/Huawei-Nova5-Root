@@ -1,0 +1,32 @@
+﻿# run_sf transcript 2026-12-25T23:15:11
+[T+  0s] [*] adb: E:\AndroidStudio\platform-tools\adb.exe
+[T+  0s] [*] serial: <device-serial>  attempts=5  poll=7s x 9
+[T+  0s] [*] transcript: H:\解锁\Huawei\0_Root\run_sf_20261225_231511.log
+[T+  0s] [+] device online
+[T+  0s] [*] === attempt 1/5 ===
+[T+  1s] [*] launched cl_root -> /data/local/tmp/v1.log
+[T+  8s] [*] poll 1/9 ( 11%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 15s] [*] poll 2/9 ( 22%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 23s] [*] poll 3/9 ( 33%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 30s] [*] poll 4/9 ( 44%)  log: patch check: rb=0 getuid=2000
+[T+ 37s] [*] poll 5/9 ( 56%)  log: patch check: rb=0 getuid=2000
+[T+ 44s] [*] poll 6/9 ( 67%)  log: scanned range 0 (up to pfn 0xdfefd)
+[T+ 52s] [*] poll 7/9 ( 78%)  log: scanned range 0 (up to pfn 0xdfefd)
+[T+ 59s] [*] poll 8/9 ( 89%)  log: scanned range 0 (up to pfn 0xdfefd)
+[T+ 66s] [*] poll 9/9 (100%)  log: scanned range 0 (up to pfn 0xdfefd)
+[T+ 66s] [-] attempt 1: miss (no ROOT marker)
+       ctx+19: 00000000 00000000 04eb2700 fffffffa 00000000 00000000 00000000 00000000 00000000 00000000 0e5c0e00 fffffff9
+       patch check: rb=0 getuid=2000
+    8x2000 at phys 0xdbf0acdc: prev=0 next=4133162736 prev2=748945776 n2=127
+       after: f65b0ef0 0000007f 0db2be10 0000005a 00200000 00000000 ee2f6000 00000007 0db30810 0000005a 00000001 00000000
+    scanned range 0 (up to pfn 0xdfefd)
+[T+ 66s] [*] === attempt 2/5 ===
+[T+ 67s] [*] launched cl_root -> /data/local/tmp/v2.log
+[T+ 74s] [*] poll 1/9 ( 11%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 81s] [*] poll 2/9 ( 22%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 88s] [*] poll 3/9 ( 33%)  log: scan RAM range 2: PFN 0x200000 .. 0x220000
+[T+ 96s] [*] poll 4/9 ( 44%)  log: su daemon (in-process) ready pid=8894 socket=/data/local/tmp/temp_su.sock
+[T+ 96s] [+] ROOT marker found on attempt 2
+[T+ 96s] [*] waiting 6s for su daemon ...
+[T+102s] [+] SUCCESS: uid=0(root) gid=2000(shell) groups=2000(shell),1004(input),1007(log),1011(adb),1015(sdcard_rw),1028(sdcard_r),3001(net_bt_admin),3002(net_bt),3003(inet),3006(net_bw_stats),3009(readproc),3011(uhid) context=u:r:shell:s0
+[T+102s] [*] device log kept at /data/local/tmp/v2.log

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bootloader type="2" name="Kirin 810">
+    <image path="xloader.img" role="xloader" address="0x00022000" hash="284034802524ad37ca6ed46d7fd02f88d2c2d2c2" />
+    <image path="uce.img" role="uce" address="0x60000000" hash="412704538ac8ae8b57a7dc7c8b6892745ff7f8b5" />
+	<image path="fastboot.img" role="fastboot" address="0x1C000000" hash="c406313c2c9ba32d02e87c17c3c2f58fd9936bf6" />
+</bootloader>

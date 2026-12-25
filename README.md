@@ -1,0 +1,29 @@
+# Huawei Nova 5 (SEA-AL00) Root
+
+本仓库整理华为 nova 5 `SEA-AL00`（Kirin 810，HarmonyOS 2.0.291，内核 4.14.116）的临时 root 方案、COM1.0 救砖工具和研究笔记。
+
+研究的结论是：设备可以通过 CVE-2023-6241 获得临时 root，并以 late-load 方式运行 SukiSU-Nova（KernelSU）。直接解锁 bootloader 的路径（`oem unlock`、华为私钥签名、写入分区）全部不可行；但存在一条理论可行、尚未验证的组合路径——临时解锁 fastboot 后直刷 EMUI 9.1 并移植 USB 驱动补丁，见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。
+
+## 目录
+
+| 路径 | 内容 |
+|---|---|
+| `get-root.ps1` | 一键临时 root 脚本：推送文件、循环执行 exploit、实时显示完整日志并验证 root |
+| `root/` | exploit、签名后的内核模块与签名材料、ksud、管理器、运行日志，以及内核 4.14 的适配代码 |
+| `savior/` | COM1.0 救砖工具：Kirin-Tool 与 hisi-idt 的源码和可执行文件、bootloader 配置、驱动、测试点和工程线照片 |
+| `notes/` | 按主题整理的研究笔记，以及 `appendix/` 下的原始记录 |
+| `archived/` | 文章类参考资料的离线存档：HTML 正文、Markdown（含本地图片） |
+
+各目录的详细说明见 [root/README.md](root/README.md)、[savior/README.md](savior/README.md)、[notes/README.md](notes/README.md) 和 [archived/README.md](archived/README.md)。
+
+## 当前状态
+
+- **临时 root 可用。** `cl_root` 利用 CVE-2023-6241 建立任意物理读写，把签名后的 `kernelsu_signed.ko` 以 `allow_shell=1` 参数装入运行中的内核。`adb shell 'su -c id'` 返回 `uid=0(root)`，进程拥有全部 capability，但 SELinux 仍处于 Enforcing 状态，域为 `u:r:shell:s0`。模块在重启后消失，需要重新运行 `get-root.ps1`。
+- **bootloader 保持锁定。** 设备的 eFuse 已熔断；`oem unlock` 已从固件中移除；USER Lock 在系统侧固定为锁定；FB Lock 的解除依赖华为私钥签名的 `slock`。`vrl` 把可启动的最低版本限制在 102.0.0.291，dload、HiSuite Proxy 和 HiSuite 官方回滚三种降级方式都被拒绝。存在一条理论可行但未验证的组合路径（临时解锁 fastboot 后直刷 EMUI 9.1，再移植 USB 驱动补丁），见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。研究中用到的 HarmonyOS 2.0.291 与 EMUI 9.1 降级包已存档到百度网盘（链接见同一文档），以防华为收紧在线降级通道。
+- **COM1.0 加载链可用。** 在测试点短接和三代工程线的配合下，可以把 xloader、uce 和 fastboot 加载到 RAM，用于测试 OEM 命令或在 fastboot 分区损坏后恢复设备。
+
+## 注意
+
+- 模块加载后不建议运行 `xqsu`，也不要结束 `xqroot` 进程，否则设备会因内核 panic 重启，原因见 [notes/06-kernelsu-late-load.md](notes/06-kernelsu-late-load.md)。
+- 不要用 root 向 `fastboot`、`vbmeta` 等受保护分区写入非官方镜像，这会导致设备无法启动。
+- `root/ksu/modsign/key.pem` 是模块签名私钥，设备序列号等状态信息也不应公开。
