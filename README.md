@@ -22,6 +22,16 @@
 - **bootloader 保持锁定。** 设备的 eFuse 已熔断；`oem unlock` 已从固件中移除；USER Lock 在系统侧固定为锁定；FB Lock 的解除依赖华为私钥签名的 `slock`。`vrl` 把可启动的最低版本限制在 102.0.0.291，dload、HiSuite Proxy 和 HiSuite 官方回滚三种降级方式都被拒绝。存在一条理论可行但未验证的组合路径（临时解锁 fastboot 后直刷 EMUI 9.1，再移植 USB 驱动补丁），见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。研究中用到的 HarmonyOS 2.0.291 与 EMUI 9.1 降级包已存档到百度网盘（链接见同一文档），以防华为收紧在线降级通道。
 - **COM1.0 加载链可用。** 在测试点短接和三代工程线的配合下，可以把 xloader、uce 和 fastboot 加载到 RAM，用于测试 OEM 命令或在 fastboot 分区损坏后恢复设备。
 
+## 截图
+
+<table>
+  <tr>
+    <td align="center"><a href="images/screenshot-shell.png"><img src="images/screenshot-shell.png" height="400" alt="adb shell root"></a><br><sub>adb shell 'su -c id'</sub></td>
+    <td align="center"><a href="images/screenshot-sukisu.png"><img src="images/screenshot-sukisu.png" height="400" alt="SukiSU Nova"></a><br><sub>SukiSU-Nova 管理器</sub></td>
+  </tr>
+</table>
+
+
 ## 注意
 
 - 模块加载后不建议运行 `xqsu`，也不要结束 `xqroot` 进程，否则设备会因内核 panic 重启，原因见 [notes/06-kernelsu-late-load.md](notes/06-kernelsu-late-load.md)。
