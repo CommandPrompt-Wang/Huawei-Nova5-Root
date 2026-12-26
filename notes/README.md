@@ -13,6 +13,7 @@
 | [05-kernel-exploit.md](05-kernel-exploit.md) | CVE-2023-6241 的原理、本机利用链、HKIP 的绕过方法、关键偏移、成功率与注意事项 |
 | [06-kernelsu-late-load.md](06-kernelsu-late-load.md) | SukiSU-Nova 在 4.14 上的适配、模块签名绕过、一步式加载流程、`su` 的修复、稳定性问题、当前 root 的能力边界 |
 | [07-lessons-and-references.md](07-lessons-and-references.md) | 经实测验证的经验教训、参考资料、仓库产物索引 |
+| [08-selinux-policy-edit.md](08-selinux-policy-edit.md) | SELinux 策略编辑：路线 3（sucompat 拦截 `setenforce`，已搁置）与路线 1（COW 策略编辑，已验证）、`u:r:ksu:s0` 域、模块启用验证（Zygisk Next 可用，LSPosed 不可行） |
 
 ## 原始记录
 
@@ -22,6 +23,7 @@
 | [appendix/2026-11-13-fastboot-static-analysis.md](appendix/2026-11-13-fastboot-static-analysis.md) | 零售 FASTBOOT 镜像的静态分析报告，确认正文已加密 |
 | [appendix/CVE-2023-6241-ANALYSIS-raw.md](appendix/CVE-2023-6241-ANALYSIS-raw.md) | CVE-2023-6241 的源码核对和逐轮实验记录。由大肥鱼（AI）撰写，可读性不高，保留原文未整理，仅作细节查证用。 |
 | [appendix/2026-12-24-to-26-work-log.md](appendix/2026-12-24-to-26-work-log.md) | COM1.0、fastboot 分区恢复、root 和 SukiSU 适配过程的工作日志 |
+| [appendix/2026-12-26-to-27-route1-selinux-work-log.md](appendix/2026-12-26-to-27-route1-selinux-work-log.md) | 路线 1 SELinux 策略编辑与 LSPosed 排查的工作日志，含 avtab 哈希、prmem 只读、CFI 三处问题的定位过程 |
 
 ## 参考资料存档
 

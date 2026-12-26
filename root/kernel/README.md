@@ -2,7 +2,9 @@
 
 - `SEA_AL00_02_HM_opensource-kernel-4.14.116.tar.gz` — 华为 `SEA_AL00_02_HM_opensource/kernel`（4.14.116，解压约 988.5MB / 73,929 files）打包，196.4MB。**不随仓库**，与降级包一起存档在百度网盘 Huawei-ROM（链接见 [notes/04-bootloader-unlock.md](../../notes/04-bootloader-unlock.md) 的"降级包存档"一节）；SHA256 `4bbc5b6f7a2323f9ab71be99aed19b91587ba9e1151d3a093a0a3945b6b25401`。本地构建时取回放到本目录，`.gitignore` 已排除该文件。
 - `sukisu.tar.gz` — SukiSU-Nova 源码 tar（7.59MB）。
-- `patch-4.14/` — 4.14 适配 patch/兼容层：`ksu_compat414.h`、`ksu_minmax.h`、`shims414.c`、`rules_stub414.c`、`sepolicy_stub414.c`、`selinux_hide_stub414.c`、`seccomp_cache_414.c`、`ksu_abi414_syscall.py`。
+- `patch-4.14/` — 4.14 适配 patch/兼容层：
+  - 基础适配：`ksu_compat414.h`、`ksu_minmax.h`、`shims414.c`、`rules_stub414.c`、`sepolicy_stub414.c`、`selinux_hide_stub414.c`、`seccomp_cache_414.c`、`ksu_abi414_syscall.py`。
+  - route1 扩展（SELinux 策略编辑，见 [../../notes/08-selinux-policy-edit.md](../../notes/08-selinux-policy-edit.md)）：`sepolicy_cow414.c`（COW 策略编辑器，替换 `sepolicy_stub414.c`）、`rules414.c`（规则集，替换 `rules_stub414.c`）、`shims414.c.fixed`（CFI 修复版，构建时替换 `shims414.c`）。
 - `README_Kernel.txt` / `README_MODULE.txt` / `README_Version.txt` — 华为源码包自带说明。
 
 构建要点（见 `../../notes/06-kernelsu-late-load.md`）：解压内核 tar（先修 CRLF），用设备 `/proc/config.gz` 做 `.config`，`modules_prepare` 通过后按 `patch-4.14/` 适配层编 `kernelsu.ko`；用 `../ksu/modsign/` 的证书和私钥签名后得到 `kernelsu_signed.ko`。

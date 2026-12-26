@@ -42,12 +42,20 @@
 - 向 HKIP 保护的 `.rodata` 写入前要先通过 HVC 取消保护，写完后重新注册。
 - `add_key` 和 `finit_module` 必须在 exploit 进程仍持有 `cap_effective` 的阶段完成。
 
+### SELinux 策略编辑（route1）
+
+- **prmem 只读内存既不能写也不能扩。** HKIP 把 SELinux 策略放进 `set_memory_ro` 保护的 prmem 池：直接改写现有策略结构会 Oops，`set_memory_rw()` 返回 `-EINVAL`，`__change_prmem_common()` 假成功，运行时 free pages 为 0 使内核自己的分配函数全部失败，策略重载返回 `-ENOMEM`。唯一可行的是写时复制：深拷贝到 kmalloc 后替换 policydb 指针。
+- **抄内核哈希函数要抄完整。** 自实现的 avtab 哈希漏了 finalization 步骤，规则进了错误的桶，所有 allow 规则静默失效（permissive 位正常生效，极具迷惑性）。
+- **`kallsyms` 找到的策略节点同样在只读内存里。** 对已存在的 avtab 节点就地改 `datum` 会 Oops；必须新建 kmalloc 节点复制 datum 再插入。
+- **模块经函数指针调内核函数要过 CFI。** `__arm64_sys_close` 等 shim 和 `ksu_syscall_call` 需要 `__nocfi`；`__flush_dcache_area` 用内联 `dc civac` 替代间接调用。违规表现是 HISEC 报 `CFI failure` 后 blackbox 重启，不是模块加载失败。
+
 ## 参考资料
 
 - CVE-2023-6241：[GHSL-2023-224](https://securitylab.github.com/advisories/GHSL-2023-224_Arm_Mali/)、[上游修复](https://android.googlesource.com/kernel/google-modules/gpu/+/3b9d05436064ad14aa01f73d42e1c7408ab8b6b4%5E%21/)、[原始 exploit](https://github.com/github/securitylab/tree/main/SecurityExploits/Android/Mali/CVE_2023_6241)
 - Dirty Pagetable：[STAR Labs，2025-05](https://starlabs.sg/blog/2025/05-gone-in-5-seconds-how-warn_on-stole-10-minutes/)
 - 华为设备提权参考：[felix021/ghostlock](https://github.com/felix021/ghostlock)、[llccd/temproot-huawei](https://github.com/llccd/temproot-huawei)
 - KernelSU：[SukiSU-Nova](https://github.com/SukiSU-Ultra/SukiSU-Nova)（模块源码在 `root/kernel/sukisu.tar.gz`）
+- LSPosed 在 Maple runtime（HarmonyOS）上不可用的相关现象与排查思路为本研究实测结论，未找到公开的对应 issue 可引用。
 - BootROM 分析：[TASZK，Kirin 990 BootROM patch](https://labs.taszk.io/articles/post/huawei_kirin990_bootrom_patch/)、[Natsume，Kirin BootROM 及 USB 下载模式](https://blog.natsume324.top/archives/kirin-bootrom-usb-download-mode)
 - COM1.0 工具：[Kirin-Tool](https://github.com/kethily-daniel/Kirin-Tool)、[PotatoNV](https://github.com/mashed-potatoes/PotatoNV)、[Huawei-Unlock-Tool](https://github.com/werasik2aa/Huawei-Unlock-Tool)（仅适用于 EMUI 8/9）
 - 固件：[Huawei Firm Finder](https://professorjtj.github.io/v2/)、[HiSuite Proxy](https://github.com/ProfessorJTJ/HiSuite-Proxy)
@@ -66,6 +74,8 @@
 | ksud | `root/ksu/ksud-aarch64` |
 | 管理器安装包与截图 | `root/manager/`、`root/screenshots/` |
 | 4.14 适配代码 | `root/kernel/patch-4.14/` |
+| route1 签名模块（COW 策略编辑 + `u:r:ksu:s0`） | `root/ksu/modsign/kernelsu_signed_route1_cowfull4.ko`（源码：`root/kernel/patch-4.14/sepolicy_cow414.c`、`rules414.c`、`shims414.c.fixed`） |
+| SELinux 策略编辑笔记 | `notes/08-selinux-policy-edit.md`（原始记录见 `notes/appendix/2026-12-26-to-27-route1-selinux-work-log.md`） |
 | 内核源码压缩包 | 不随仓库；百度网盘 Huawei-ROM（链接见 [04-bootloader-unlock.md](04-bootloader-unlock.md) 的"降级包存档"） |
 | exploit 运行日志 | `root/logs/` |
 | COM1.0 工具、驱动与照片 | `savior/` |

@@ -12,7 +12,7 @@
 | `exploit/deploy_ksu3.ps1` | 循环执行 exploit，直到 `/proc/modules` 中 `kernelsu` 达到 `Live`。每轮最长等待 100 秒，默认最多 10 轮。 |
 | `exploit/run_sf.ps1` | 单次执行 exploit 并轮询日志的脚本，`deploy_ksu3.ps1` 调用它。只检查模块是否加载，不运行 `xqsu`。 |
 | `exploit/xqsu.c`、`exploit/xqsu` | 早期使用的 su 客户端，连接 exploit 进程内的 su 守护进程。模块加载后不要再使用，原因见"注意事项"。 |
-| `ksu/modsign/` | 签名后的模块 `kernelsu_signed.ko`（5,360,850 字节，SHA256 `1EB20B15F14FB95D19C75F182E2506CDC0D230CE6950FE147135DEBF3061AD30`）、未签名的 `kernelsu.ko`，以及签名证书 `cert.der`、`cert.pem` 和签名 `ksu_sig.der`、`sig.der`；私钥 `key.pem` 不随仓库。 |
+| `ksu/modsign/` | 签名后的模块 `kernelsu_signed.ko`（5,360,850 字节，SHA256 `1EB20B15F14FB95D19C75F182E2506CDC0D230CE6950FE147135DEBF3061AD30`）、route1 模块 `kernelsu_signed_route1_cowfull4.ko`（5,423,506 字节，SHA256 `3851137026770C975911DBE67B595D36045C6009C617B17C060D98CF62975885`，含 SELinux COW 策略编辑，见 [../notes/08-selinux-policy-edit.md](../notes/08-selinux-policy-edit.md)）、未签名的 `kernelsu.ko`，以及签名证书 `cert.der`、`cert.pem` 和签名 `ksu_sig.der`、`sig.der`；私钥 `key.pem` 不随仓库。 |
 | `ksu/ksud-aarch64` | SukiSU-Nova main（`4d2be92`）构建的 ksud（uapi 7，6,455,824 字节，SHA256 `18BB7AFFB58797C7D8EA12B8CABC2CE12E7C8D108FD6B744E3E1AB236FD0E5AE`），与内核模块 35204-7 的 UAPI 匹配，设备上位于 `/data/adb/ksud`。 |
 | `ksu/scripts/` | 适配 4.14 内核时使用的调试和补丁脚本。 |
 | `ksu/tests/` | 适配过程中的测试程序：`hello.ko` 及其加载器 `keyadd`、`ksu_fdtest`、`sucheck`、`sudirect` 等。 |
@@ -49,11 +49,11 @@ adb shell 'su -c id'
 
 ## 注意事项
 
-- **模块暂时不可用。** 模块刷入后无法生效：`su` 域为 `u:r:shell:s0`，SELinux 拒绝了启用流程所需的 `ctl.start`、`ctl.stop`（以及 `sys.boot_completed`）写入；软重启只执行到 post-fs-data 阶段，Android 服务不会重启。Zygisk Next 依赖 zygote 重启，LSPosed 的 `lspd` 启动即因写系统属性失败而退出。
+- **基础模块刷入后模块功能不可用；route1 模块可用。** 基础 `kernelsu_signed.ko` 的 `su` 域为 `u:r:shell:s0`，SELinux 拒绝 `ctl.start`、`ctl.stop`，模块启用流程无法完成。改用 `kernelsu_signed_route1_cowfull4.ko`（同一 exploit 加载）后 `su` 域为 `u:r:ksu:s0`，`ctl.start/ctl.stop` 可用，软重启（`ksud soft-reboot`）可完成，Zygisk Next 注入正常；LSPosed 因 Maple runtime 兼容性不可用（与 SELinux/root 无关），见 [../notes/08-selinux-policy-edit.md](../notes/08-selinux-policy-edit.md)。
 - **不要运行 `xqsu`，不要结束 `xqroot` 进程。** `xqsu` 是旧客户端，日常使用模块的 `su`；`cl_root` 在进入 su daemon 前会清零窗口 PTE，但 `xqroot` 的 GPU 上下文仍有悬空映射，结束它仍可能导致异常。
 - **`/data/adb/ksud` 必须存在。** 内核的 sucompat 只有在该文件存在时，才把对 `/system/bin/su` 的执行重定向到 ksud；文件缺失时管理器显示"获取 Root 失败"。
 - 管理器如果在模块加载前已启动，界面不会显示"越狱模式"；强制停止并重新打开 `com.sukisu.nova` 即可刷新状态。
 - SukiSU-Nova 官方管理器 v3.0.0（35000-6）自带的 `ksud` 是 uapi 6，本内核（35204-7）下刷写模块会报 `UAPI version mismatch: kernel=7, ksud=6`，官方版不能用于本内核。请使用 JITBreak 特供版管理器（fork <https://github.com/CommandPrompt-Wang/SukiSU-Nova> 的 `jitbreak` 分支，release <https://github.com/CommandPrompt-Wang/SukiSU-Nova/releases/tag/jitbreak-35199>，`SukiSU_Nova_v3.0.0_35199-release.apk`，35199，JITBreak 签名，内置 uapi 7 的 `ksud`）并注册为 dynamic manager，步骤见 [JITBreak README](https://github.com/CommandPrompt-Wang/JITBreak#管理器)。
 - 管理器显示的钩子类型"Tracepoint Syscall Redirect"是内核上报的默认值；4.14 上实际使用的是直接替换 `sys_call_table` 表项的方式。
-- `su` 提供的进程域仍是 `u:r:shell:s0`，SELinux 处于 Enforcing 状态，需要特权限定域的操作会被拒绝。能力边界的详细列表见 [notes/06-kernelsu-late-load.md](../notes/06-kernelsu-late-load.md)。
+- 基础模块的 `su` 域为 `u:r:shell:s0`，route1 模块为 `u:r:ksu:s0`；SELinux 均处于 Enforcing 状态。能力边界的详细列表见 [notes/06-kernelsu-late-load.md](../notes/06-kernelsu-late-load.md) 与 [notes/08-selinux-policy-edit.md](../notes/08-selinux-policy-edit.md)。
 - `ksu/modsign/key.pem` 是模块签名私钥，请勿公开。

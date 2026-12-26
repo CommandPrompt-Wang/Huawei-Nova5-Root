@@ -17,7 +17,7 @@
 
 | 项目 | 状态 | 说明 |
 |---|---|---|
-| 临时 root | 可用 | 利用 CVE-2023-6241（[Mali kbase JIT 竞态](https://securitylab.github.com/advisories/GHSL-2023-224_Arm_Mali/)）获得任意物理读写，再把 [SukiSU-Nova](https://github.com/SukiSU-Ultra/SukiSU-Nova) 的 `kernelsu.ko` late-load 进运行中的内核。重启后失效，需重新执行 exploit。进程域仍是 `u:r:shell:s0`；改为独立 su 域或 permissive 模式有三条已知路线（sepolicy 编辑、AVC 绕过、sucompat 拦截 `setenforce`），均未实施，见 [06-kernelsu-late-load.md](06-kernelsu-late-load.md)。 |
+| 临时 root | 可用 | 利用 CVE-2023-6241（[Mali kbase JIT 竞态](https://securitylab.github.com/advisories/GHSL-2023-224_Arm_Mali/)）获得任意物理读写，再把 [SukiSU-Nova](https://github.com/SukiSU-Ultra/SukiSU-Nova) 的 `kernelsu.ko` late-load 进运行中的内核。重启后失效，需重新执行 exploit。`su` 域为 `u:r:ksu:s0`（COW 策略编辑，见 [08-selinux-policy-edit.md](08-selinux-policy-edit.md)）；模块启用已验证到 Zygisk Next 层，LSPosed 因 Maple runtime 兼容性不可用。 |
 | COM1.0 / VCOM 加载链 | 可用 | 通过测试点、三代工程线和 head-resend 漏洞，把 xloader、uce、fastboot 依次加载到 RAM，进入 board fastboot。熔断机上同样有效。 |
 | 临时 FB 解锁 | 可用，重启失效 | 在 RAM 中的 board fastboot 里 `FB LockState` 为 `UNLOCKED`，但 `USER Lock` 仍为 `LOCKED`。 |
 | 永久解锁 bootloader | 未验证的组合路径 | 直接解锁不可行（`oem unlock` 已移除、USER Lock 固定、FB Lock 依赖华为私钥）。存在一条理论可行的组合路径：临时解锁 fastboot 后直刷 EMUI 9.1，再移植 HarmonyOS 的 USB 驱动补丁，见 [04-bootloader-unlock.md](04-bootloader-unlock.md)，未验证。 |
@@ -34,6 +34,7 @@
 | 2026-12-24 | 把 CVE-2023-6241 的公开利用移植到本机的 Bifrost r18p0 JM 驱动，逐步建立任意物理读写并修改 cred。 | 首次获得 uid=0，但发现华为 HKIP 机制会在后续系统调用中杀掉"看起来是 root"的进程；经过多轮实验，最终通过让内核正常执行一次 `commit_creds` 绕过。 |
 | 2026-12-25 | 把 [SukiSU-Nova](https://github.com/SukiSU-Ultra/SukiSU-Nova) 适配到 4.14.116 内核并 late-load。 | 绕过 `MODULE_SIG_FORCE` 和 HKIP 的 `.rodata` 保护，管理器显示"越狱模式"。 |
 | 2026-12-26 | 修复 `adb shell` 下的 `su`；解决两处导致设备重启的稳定性问题；测量当前 root 的能力边界；dump 分区并分析 bootloader 的锁机制。 | root 在 `adb shell` 下可用；确认锁状态和密钥位于安全世界，Android 侧的 root 无法触及。 |
+| 2026-12-26 至 12-27 | 在 4.14 模块中实现 SELinux 策略编辑（prmem 只读内存的 COW 方案），创建 `u:r:ksu:s0` 域并验证模块启用。 | `ctl.start/ctl.stop` 可用，Zygisk Next 注入正常；LSPosed 1.9.2/2.2.3 均在 system_server 加载框架 dex 时失败（Maple runtime 兼容性问题），与 SELinux/root 无关。见 [08-selinux-policy-edit.md](08-selinux-policy-edit.md)。 |
 
 ## 阅读顺序
 

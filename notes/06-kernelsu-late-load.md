@@ -72,7 +72,7 @@ SELinux 绕过必须先于 `add_key`：shell 域的 `add_key` 在绕过前会被
 
 ## 当前 root 的能力边界
 
-模块的 sucompat 授予 uid 0 和全部 capability，但进程的 SELinux 域仍是 `u:r:shell:s0`：4.14 内核上 SukiSU 的 sepolicy 编辑功能是空实现，`setup_selinux("u:r:ksu:s0")` 执行失败，策略中也没有 `ksu` 类型。
+模块的 sucompat 授予 uid 0 和全部 capability。基础模块的 `su` 域是 `u:r:shell:s0`（4.14 上 SukiSU 的 sepolicy 编辑是空实现）；加载带 COW 策略编辑的 route1 模块后，域变为 `u:r:ksu:s0`，见 [08-selinux-policy-edit.md](08-selinux-policy-edit.md)。
 
 | 操作 | 结果 |
 |---|---|
@@ -83,7 +83,7 @@ SELinux 绕过必须先于 `add_key`：shell 域的 `add_key` 在绕过前会被
 | 读取块设备（如 `/dev/block/by-name/nvme`） | 可用 |
 | `chcon` 到 `system_file`、挂载 tmpfs、向其他进程发送信号 | 可用 |
 | 写 `/data/adb`、管理器的 root shell | 可用 |
-| `setenforce 0` | `Invalid argument`（内核未开启 `CONFIG_SECURITY_SELINUX_DEVELOP`） |
+| `setenforce 0` | `Invalid argument`（内核未开启 `CONFIG_SECURITY_SELINUX_DEVELOP`；sucompat 拦截的模拟方案见 [08-selinux-policy-edit.md](08-selinux-policy-edit.md) 路线 3） |
 | 修改 `/system`、`/vendor` | 不可行：根文件系统是 dm-verity 保护的只读 erofs，`/system` 不是独立挂载点 |
 | `perf_event_open` | 拒绝（`perf_event_paranoid=3`） |
 | `/proc/kcore` | 不存在 |
@@ -92,13 +92,13 @@ SELinux 绕过必须先于 `add_key`：shell 域的 `add_key` 在绕过前会被
 
 这些结果与 2026-11 无 root 时期的审计不同：当时的"全部拒绝"是在旧 su 守护进程（`cap_effective` 为 0）下测得的。
 
-要把进程域从 `u:r:shell:s0` 换成独立的 su 域，或进入 permissive 模式，有三条已知路线，本研究均未实施：
+要把进程域从 `u:r:shell:s0` 换成独立的 su 域，或进入 permissive 模式，有三条已知路线；路线 1 与路线 3 已实施并验证，路线 2 未实施：
 
-1. **在模块中实现 sepolicy 的编辑与加载。** SukiSU 在较新的内核上通过修改 SELinux 策略创建 `u:r:ksu:s0` 域；本机 4.14 模块中这部分是空实现，`setup_selinux()` 直接失败。实现需要读入策略文件、用 libsepol 修改、再调用内核接口加载。exploit 已经验证了在任意物理读写窗口内修改 `policydb` 数据是可行的（见 [05-kernel-exploit.md](05-kernel-exploit.md)），内核侧没有额外障碍。
+1. **在模块中实现 sepolicy 的编辑与加载。** SukiSU 在较新的内核上通过修改 SELinux 策略创建 `u:r:ksu:s0` 域；本机 4.14 模块中这部分原本是空实现。由于策略数据在 prmem 只读内存且无法重载，最终采用写时复制（COW）编辑 live policydb 的方案，已验证可用——**见 [08-selinux-policy-edit.md](08-selinux-policy-edit.md)**。
 2. **在内核中直接绕过 AVC 检查。** [llccd 的 temproot-huawei](https://github.com/llccd/temproot-huawei) 展示了不修改策略文件的做法：清空 `current_mapping` 表并置位 `allow_unknown`，使权限检查按允许处理。exploit 的提权阶段已经部分使用了这一方法，但只对当前进程生效；要持久生效，需要把这两处修改做成模块加载时的固定操作，并处理 `avc_ss_reset` 缓存清除。
-3. **在 sucompat 中拦截 `setenforce`。** `selinux_enforcing` 是编译期常量，`setenforce 0` 在内核侧必然失败；但 sucompat 已接管 `execve`、`setresuid`、`faccessat` 等系统调用，模块可以同样拦截 `setenforce`（149）和 `getenforce`（183）：被允许的进程执行 `setenforce 0` 时不传给内核，直接返回成功，让后续流经 sucompat 钩子的 SELinux 相关检查按放行处理。这是路线 1、2 在可用性上的扩展，通过钩子层面的控制可以模拟较完整的 SELinux permissive 行为。
+3. **在 sucompat 中拦截 `setenforce`。** `selinux_enforcing` 是编译期常量，`setenforce 0` 在内核侧必然失败；sucompat 拦截 `setenforce`/`getenforce` 并用模块内模拟位应答。已实现并验证（`setenforce 0` 返回成功、`getenforce` 报 Permissive），但真实 AVC 检查不变，收益有限，完成后搁置，未接入现有模块。**见 [08-selinux-policy-edit.md](08-selinux-policy-edit.md) 路线 3。**
 
-三条路线的关系：路线 1、2 是内核侧的基础方案，路线 3 建立在 sucompat 钩子之上，实现成本最低。当前目标（adb shell 下可用的 root、管理器管理、读取数据）已经达成，这些路线的收益主要是兼容性——让需要特权限定域的操作（修改系统分区、ptrace 其他域的进程等）成为可能。
+三条路线的关系：路线 1、2 是内核侧的基础方案，路线 3 建立在 sucompat 钩子之上，实现成本最低。当前目标（adb shell 下可用的 root、管理器管理、读取数据）已经达成；路线 1 落地后，`ctl.start/ctl.stop` 等需要特权限定域的操作也已可用。
 
 ## 恢复方法
 
