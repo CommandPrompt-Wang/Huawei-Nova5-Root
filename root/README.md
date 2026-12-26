@@ -8,7 +8,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| `exploit/cl_root.c`、`exploit/cl_root` | 提权 exploit 的源码和 aarch64 可执行文件（34,728 字节，SHA256 `63729829EFDB75FCF884FE8C6858FC9B799139314EFD55343E3AF66E57A30A61`）。在同一次运行中完成提权、向内核密钥环添加证书、以 `allow_shell=1` 加载模块，最后调用 `setresuid` 获得带 HKIP 许可的 root；进入 su daemon 前清零窗口 PTE。 |
+| `exploit/cl_root.c`、`exploit/cl_root` | 提权 exploit 的源码和 aarch64 可执行文件（35,560 字节，SHA256 `14F26F47B48BBF628C5AF82F59D8EFAE8148D820D76924B39C61A45E1968839B`）。在同一次运行中完成提权、向内核密钥环添加证书、以 `allow_shell=1` 加载模块，最后调用 `setresuid` 获得带 HKIP 许可的 root；进入 su daemon 前清零窗口 PTE。app 侧使用同一份 `cl_root.c`，通过 `-DJITBREAK_APP` 启用 app 专属的 seccomp/task 分支；adb 侧不定义该宏。 |
 | `exploit/deploy_ksu3.ps1` | 循环执行 exploit，直到 `/proc/modules` 中 `kernelsu` 达到 `Live`。每轮最长等待 100 秒，默认最多 10 轮。 |
 | `exploit/run_sf.ps1` | 单次执行 exploit 并轮询日志的脚本，`deploy_ksu3.ps1` 调用它。只检查模块是否加载，不运行 `xqsu`。 |
 | `exploit/xqsu.c`、`exploit/xqsu` | 早期使用的 su 客户端，连接 exploit 进程内的 su 守护进程。模块加载后不要再使用，原因见"注意事项"。 |
