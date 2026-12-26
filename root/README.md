@@ -13,7 +13,7 @@
 | `exploit/run_sf.ps1` | 单次执行 exploit 并轮询日志的脚本，`deploy_ksu3.ps1` 调用它。只检查模块是否加载，不运行 `xqsu`。 |
 | `exploit/xqsu.c`、`exploit/xqsu` | 早期使用的 su 客户端，连接 exploit 进程内的 su 守护进程。模块加载后不要再使用，原因见"注意事项"。 |
 | `ksu/modsign/` | 签名后的模块 `kernelsu_signed.ko`（5,360,850 字节，SHA256 `1EB20B15F14FB95D19C75F182E2506CDC0D230CE6950FE147135DEBF3061AD30`）、未签名的 `kernelsu.ko`，以及签名证书 `cert.der`、`cert.pem` 和签名 `ksu_sig.der`、`sig.der`；私钥 `key.pem` 不随仓库。 |
-| `ksu/ksud-aarch64` | SukiSU-Nova v3.0.0 发布的 ksud（8,704,240 字节，SHA256 `61E81CE1D1508E2EDBF9BCD2EC7BB5535BD4856F009509194F808631AE2E908F`），设备上位于 `/data/adb/ksud`。 |
+| `ksu/ksud-aarch64` | SukiSU-Nova main（`4d2be92`）构建的 ksud（uapi 7，6,455,824 字节，SHA256 `18BB7AFFB58797C7D8EA12B8CABC2CE12E7C8D108FD6B744E3E1AB236FD0E5AE`），与内核模块 35204-7 的 UAPI 匹配，设备上位于 `/data/adb/ksud`。 |
 | `ksu/scripts/` | 适配 4.14 内核时使用的调试和补丁脚本。 |
 | `ksu/tests/` | 适配过程中的测试程序：`hello.ko` 及其加载器 `keyadd`、`ksu_fdtest`、`sucheck`、`sudirect` 等。 |
 | `kernel/` | SukiSU 源码压缩包和 4.14 适配代码；内核源码 tar 不随仓库，见 [kernel/README.md](kernel/README.md)。 |
