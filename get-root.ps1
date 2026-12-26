@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
   SEA-AL00 (nova 5 / Kirin 810 / HarmonyOS 2.0.291) quick temporary root.
-  CVE-2023-6241 + late-load SukiSU-Nova (kernelsu_signed.ko, allow_shell=1).
+  CVE-2023-6241 + late-load SukiSU-Nova (kernelsu_signed_route1_route3.ko
+  by default, allow_shell=1).
 
 .DESCRIPTION
   Pushes cl_root / xqsu / kernelsu_signed.ko / cert.der, runs cl_root in the
@@ -13,11 +14,13 @@
 .EXAMPLE
   .\get-root.ps1 -Serial <your-device-serial>
   .\get-root.ps1 -Serial <your-device-serial> -Attempts 8
+  .\get-root.ps1 -Serial <your-device-serial> -Module root\ksu\modsign\kernelsu_signed.ko
 #>
 
 param(
     [string]$Adb = 'E:\AndroidStudio\platform-tools\adb.exe',
     [string]$Serial = '<device-serial>',
+    [string]$Module = 'root\ksu\modsign\kernelsu_signed_route1_route3.ko',
     [int]$Attempts = 6,
     [int]$PollSeconds = 5,
     [int]$AttemptSeconds = 180
@@ -30,7 +33,7 @@ $here = $PSScriptRoot
 $rootDir = Join-Path $here 'root'
 $clRoot = Join-Path $rootDir 'exploit\cl_root'
 $xqsu = Join-Path $rootDir 'exploit\xqsu'
-$ko = Join-Path $rootDir 'ksu\modsign\kernelsu_signed.ko'
+if ([System.IO.Path]::IsPathRooted($Module)) { $ko = $Module } else { $ko = Join-Path $here $Module }
 $cert = Join-Path $rootDir 'ksu\modsign\cert.der'
 $tmp = '/data/local/tmp'
 

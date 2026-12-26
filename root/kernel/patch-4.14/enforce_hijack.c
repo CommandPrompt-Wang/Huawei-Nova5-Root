@@ -26,6 +26,9 @@
 #include "hook/syscall_hook.h"
 #include "feature/enforce_hijack.h"
 
+/* Route 1 (COW sepolicy) applies the real permissive change; see rules414.c */
+extern void ksu_control_permissive(bool permissive);
+
 static int ksu_sim_enforce = 1; /* 1 = Enforcing (default), 0 = simulated Permissive */
 static const struct file_operations *ksu_sel_enforce_ops;
 static bool ksu_enforce_hook_installed;
@@ -79,6 +82,7 @@ static long ksu_enforce_write_sim(const char __user *buf, size_t count)
     if (kstrtoint(s, 10, &val) || (val != 0 && val != 1))
         return -EINVAL;
     ksu_sim_enforce = val;
+    ksu_control_permissive(val == 0);
     pr_info("ksu: simulated selinux enforce=%d\n", ksu_sim_enforce);
     return count;
 }

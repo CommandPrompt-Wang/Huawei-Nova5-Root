@@ -104,6 +104,33 @@ static int km_ebitmap_get_bit(struct ebitmap *e, unsigned long bit)
     return 0;
 }
 
+/* Replace the whole permissive map with bits 0..maxbit set (all types). */
+static bool km_ebitmap_set_all(struct ebitmap *e, unsigned long maxbit)
+{
+    struct ebitmap_node *head = NULL, **tail = &head;
+    unsigned long start;
+
+    for (start = 0; start <= maxbit; start += EBITMAP_SIZE) {
+        struct ebitmap_node *n = kzalloc(sizeof(*n), KM_GFP);
+
+        if (!n) {
+            while (head) {
+                struct ebitmap_node *tmp = head;
+                head = head->next;
+                kfree(tmp);
+            }
+            return false;
+        }
+        n->startbit = (u32)start;
+        memset(n->maps, 0xff, sizeof(n->maps));
+        *tail = n;
+        tail = &n->next;
+    }
+    e->node = head;
+    e->highbit = maxbit + 1;
+    return true;
+}
+
 /* ---------------- symtab helpers ---------------- */
 
 static void *km_symtab_search(struct symtab *s, const char *name)
@@ -635,6 +662,44 @@ static bool add_rule(struct policydb *db, const char *s, const char *t,
 }
 
 /* ---------------- public API ---------------- */
+
+/*
+ * Route 3 support: switch the whole policy between permissive and the
+ * previous state.  The current permissive map is snapshotted on the first
+ * permissive=0 so that setenforce 1 restores exactly what was there before
+ * (route 1's own permissive set).  Called with policy_rwlock held.
+ */
+static struct ebitmap ksu_saved_permissive;
+static bool ksu_permissive_saved;
+
+bool ksu_apply_permissive_toggle(struct policydb *db, bool permissive)
+{
+    if (!db)
+        return false;
+    if (permissive) {
+        if (!ksu_permissive_saved) {
+            ksu_saved_permissive.node = km_ebitmap_copy_chain(db->permissive_map.node);
+            if (db->permissive_map.node && !ksu_saved_permissive.node)
+                return false;
+            ksu_saved_permissive.highbit = db->permissive_map.highbit;
+            ksu_permissive_saved = true;
+        }
+        if (!km_ebitmap_set_all(&db->permissive_map, db->p_types.nprim))
+            return false;
+        return true;
+    }
+    if (!ksu_permissive_saved)
+        return true;
+    {
+        struct ebitmap_node *restored = km_ebitmap_copy_chain(ksu_saved_permissive.node);
+
+        if (ksu_saved_permissive.node && !restored)
+            return false;
+        db->permissive_map.node = restored;
+        db->permissive_map.highbit = ksu_saved_permissive.highbit;
+    }
+    return true;
+}
 
 struct selinux_policy *ksu_dup_sepolicy(struct selinux_policy *old_pol)
 {

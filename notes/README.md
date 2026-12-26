@@ -13,7 +13,7 @@
 | [05-kernel-exploit.md](05-kernel-exploit.md) | CVE-2023-6241 的原理、本机利用链、HKIP 的绕过方法、关键偏移、成功率与注意事项 |
 | [06-kernelsu-late-load.md](06-kernelsu-late-load.md) | SukiSU-Nova 在 4.14 上的适配、模块签名绕过、一步式加载流程、`su` 的修复、稳定性问题、当前 root 的能力边界 |
 | [07-lessons-and-references.md](07-lessons-and-references.md) | 经实测验证的经验教训、参考资料、仓库产物索引 |
-| [08-selinux-policy-edit.md](08-selinux-policy-edit.md) | SELinux 策略编辑：路线 3（sucompat 拦截 `setenforce`，已搁置）与路线 1（COW 策略编辑，已验证）、`u:r:ksu:s0` 域、模块启用验证（Zygisk Next 可用，LSPosed 不可行） |
+| [08-selinux-policy-edit.md](08-selinux-policy-edit.md) | SELinux 策略编辑：路线 1（COW 策略编辑）与路线 3（sucompat 接管 `setenforce` 并控制路线 1 的 permissive 状态）、`u:r:ksu:s0` 域、交互式 `su` 的 fd wrapper 修复、模块启用验证（Zygisk Next 可用，LSPosed 不可行） |
 
 ## 原始记录
 

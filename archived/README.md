@@ -3,7 +3,7 @@
 本目录保存两类内容：
 
 1. **文章类参考资料离线存档**（`html/`、`md/`、`images/`）——研究笔记中引用的文章的离线副本，以免原页面被删除或修改后无法查证。归档日期：2026-12-26。
-2. **本机实验产物源码**（`route3/`、`zygprobe/`、`route1-rules-history/`）——研究过程中已完成使命或已搁置的实验源码，不参与构建，保留可查证。归档日期：2026-12-27。
+2. **本机实验产物源码**（`zygprobe/`、`route1-rules-history/`）——研究过程中已完成使命或已搁置的实验源码，不参与构建，保留可查证。归档日期：2026-12-27。路线 3（`setenforce` 接口夺取）在验证后被并入路线 1 的模块，源码已经移至 `root/kernel/patch-4.14/`（`enforce_hijack.c/h` 与 `route3_apply.py`），不再保存在本目录。
 
 ## 文章类参考资料
 
@@ -30,14 +30,6 @@
 - 如果原始页面失效，以上 HTML、Markdown 和 `images/` 中的图片仍可离线使用。
 
 ## 本机实验产物
-
-### route3/ — sucompat 拦截 setenforce/getenforce（已验证，已搁置）
-
-在 4.14 内核模块的 sucompat 中挂钩 `sys_call_table` 的 `read`/`write`，识别对 `/sys/fs/selinux/enforce` 的访问并用模块内模拟位应答，使 `setenforce 0/1`、`getenforce` 在 `CONFIG_SECURITY_SELINUX_DEVELOP` 未开启的内核上"可用"。已验证有效，但只是接口模拟，真实 SELinux 判定不变，收益有限，完成后搁置，未接入现有模块。
-
-- `enforce_hijack.c/h` — 挂钩实现（接入 `core/init.c` 与 `Kbuild`）
-- `patch.py` — 自动应用补丁的脚本
-- 详细验证记录见 [../notes/08-selinux-policy-edit.md](../notes/08-selinux-policy-edit.md) 的"路线 3"一节
 
 ### zygprobe/ — Zygisk 注入探针（已完成使命）
 

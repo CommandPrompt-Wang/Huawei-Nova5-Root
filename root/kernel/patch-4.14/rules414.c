@@ -113,6 +113,36 @@ void apply_kernelsu_rules(void)
     ksu_reset_avc();
 }
 
+/* Route 3: setenforce(0) makes every type permissive via the COW policydb;
+ * setenforce(1) restores the permissive set snapshotted before setenforce(0). */
+extern bool ksu_apply_permissive_toggle(struct policydb *db, bool permissive);
+
+void ksu_control_permissive(bool permissive)
+{
+    unsigned long addr;
+    unsigned long flags;
+    struct policydb *db;
+    rwlock_t *policy_rwlock;
+
+    addr = find_kernel_symbol_exact("policydb");
+    if (!addr) {
+        ksu_log("R1 permissive: policydb symbol missing\n");
+        return;
+    }
+    db = (struct policydb *)addr;
+    addr = find_kernel_symbol_exact("policy_rwlock");
+    if (!addr) {
+        ksu_log("R1 permissive: policy_rwlock symbol missing\n");
+        return;
+    }
+    policy_rwlock = (rwlock_t *)addr;
+    write_lock_irqsave(policy_rwlock, flags);
+    ksu_apply_permissive_toggle(db, permissive);
+    write_unlock_irqrestore(policy_rwlock, flags);
+    ksu_log("R1 permissive=%d\n", permissive);
+    ksu_reset_avc();
+}
+
 int handle_sepolicy(void __user *user_data, u64 data_len)
 {
     (void)user_data;

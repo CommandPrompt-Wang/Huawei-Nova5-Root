@@ -48,6 +48,8 @@
 - **抄内核哈希函数要抄完整。** 自实现的 avtab 哈希漏了 finalization 步骤，规则进了错误的桶，所有 allow 规则静默失效（permissive 位正常生效，极具迷惑性）。
 - **`kallsyms` 找到的策略节点同样在只读内存里。** 对已存在的 avtab 节点就地改 `datum` 会 Oops；必须新建 kmalloc 节点复制 datum 再插入。
 - **模块经函数指针调内核函数要过 CFI。** `__arm64_sys_close` 等 shim 和 `ksu_syscall_call` 需要 `__nocfi`；`__flush_dcache_area` 用内联 `dc civac` 替代间接调用。违规表现是 HISEC 报 `CFI failure` 后 blackbox 重启，不是模块加载失败。
+- **接口夺取必须与策略编辑配合才能真正生效。** 路线 3 只维护模块内的模拟位时，`setenforce 0` 只改变 `getenforce` 的输出，不会改变 AVC 判定；让 `setenforce 0` 调用路线 1 的 COW permissive 接口后，permissive 才真正生效。恢复时应还原进入 permissive 前的快照，而不是清空整个 `permissive_map`，否则会丢掉路线 1 原有的 permissive 域。
+- **Huawei 4.14 的 `alloc_file_pseudo()` 接收 `fmode_t` 而不是 `O_*` 标志。** 同内核的 `drivers/dma-buf/dma-buf.c` 按 `OPEN_FMODE(flags)` 传参。SukiSU 的文件描述符 wrapper 在 5.16 以下的兼容路径上按 mainline 的习惯传入 `flags & (O_ACCMODE | O_NONBLOCK)`，导致以 `O_RDWR` 打开的终端被包装成只写文件描述符；`ksud` 用它替换交互式 `su` 的 0、1、2 号 fd 后，shell 读取标准输入得到 `EBADF` 并立即退出。修复方式是传入 `OPEN_FMODE(flags)` 并设置 `file->f_flags`。
 
 ## 参考资料
 
@@ -75,11 +77,11 @@
 | 管理器安装包与截图 | `root/manager/`、`root/screenshots/` |
 | 4.14 适配代码 | `root/kernel/patch-4.14/` |
 | route1 签名模块（COW 策略编辑 + `u:r:ksu:s0`） | `root/ksu/modsign/kernelsu_signed_route1_cowfull4.ko`（源码：`root/kernel/patch-4.14/sepolicy_cow414.c`、`rules414.c`、`shims414.c.fixed`） |
-| SELinux 策略编辑笔记 | `notes/08-selinux-policy-edit.md`（原始记录见 `notes/appendix/2026-12-26-to-27-route1-selinux-work-log.md`） |
+| route1+route3 合并模块（可发布） | `root/ksu/modsign/kernelsu_signed_route1_route3.ko`（源码：`root/kernel/patch-4.14/` 的 `sepolicy_cow414.c`、`rules414.c`、`enforce_hijack.c/h`、`route3_apply.py`、`shims414.c.fixed`、`file_wrapper_414.patch`） |
+| SELinux 策略编辑与 setenforce 控制笔记 | `notes/08-selinux-policy-edit.md`（原始记录见 `notes/appendix/2026-12-26-to-27-route1-selinux-work-log.md`） |
 | 内核源码压缩包 | 不随仓库；百度网盘 Huawei-ROM（链接见 [04-bootloader-unlock.md](04-bootloader-unlock.md) 的"降级包存档"） |
 | exploit 运行日志 | `root/logs/` |
 | COM1.0 工具、驱动与照片 | `savior/` |
 | 原始研究记录 | `notes/appendix/` |
-| route3 源码（setenforce 接口模拟，已搁置） | `archived/route3/` |
 | Zygisk 注入探针源码 | `archived/zygprobe/` |
 | 路线 1 规则集开发中间版本 | `archived/route1-rules-history/` |
