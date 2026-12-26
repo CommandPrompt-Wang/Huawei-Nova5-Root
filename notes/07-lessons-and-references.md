@@ -61,7 +61,7 @@
 - 固件：[Huawei Firm Finder](https://professorjtj.github.io/v2/)、[HiSuite Proxy](https://github.com/ProfessorJTJ/HiSuite-Proxy)
 - 降级与解锁流程参考：[知乎，《借助HiSuite Proxy与Kirin-Tools，实现华为麒麟设备系统降级、无解锁码解锁BL并刷入GSI安卓镜像》](https://zhuanlan.zhihu.com/p/2093827976853041468)
 
-上述文章类参考资料的离线存档（HTML 与 Markdown，含图片）见 [archived/README.md](../archived/README.md)。
+上述文章类参考资料的离线存档（HTML 与 Markdown，含图片）见 [archived/README.md](../archived/README.md)；路线 3 源码、Zygisk 探针与路线 1 规则集开发中间版本等本机实验产物也已归档到同一目录。
 
 ## 产物索引
 
@@ -80,3 +80,6 @@
 | exploit 运行日志 | `root/logs/` |
 | COM1.0 工具、驱动与照片 | `savior/` |
 | 原始研究记录 | `notes/appendix/` |
+| route3 源码（setenforce 接口模拟，已搁置） | `archived/route3/` |
+| Zygisk 注入探针源码 | `archived/zygprobe/` |
+| 路线 1 规则集开发中间版本 | `archived/route1-rules-history/` |

@@ -1,0 +1,7 @@
+id=zygisk_probe
+name=Zygisk Probe
+version=1
+versionCode=1
+author=test
+description=Zygisk callback probe
+zygisk=1
