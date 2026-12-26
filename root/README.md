@@ -49,6 +49,7 @@ adb shell 'su -c id'
 
 ## 注意事项
 
+- **模块暂时不可用。** 模块刷入后无法生效：`su` 域为 `u:r:shell:s0`，SELinux 拒绝了启用流程所需的 `ctl.start`、`ctl.stop`（以及 `sys.boot_completed`）写入；软重启只执行到 post-fs-data 阶段，Android 服务不会重启。Zygisk Next 依赖 zygote 重启，LSPosed 的 `lspd` 启动即因写系统属性失败而退出。
 - **不要运行 `xqsu`，不要结束 `xqroot` 进程。** `xqsu` 是旧客户端，日常使用模块的 `su`；`cl_root` 在进入 su daemon 前会清零窗口 PTE，但 `xqroot` 的 GPU 上下文仍有悬空映射，结束它仍可能导致异常。
 - **`/data/adb/ksud` 必须存在。** 内核的 sucompat 只有在该文件存在时，才把对 `/system/bin/su` 的执行重定向到 ksud；文件缺失时管理器显示"获取 Root 失败"。
 - 管理器如果在模块加载前已启动，界面不会显示"越狱模式"；强制停止并重新打开 `com.sukisu.nova` 即可刷新状态。
