@@ -17,7 +17,7 @@
 | `ksu/scripts/` | 适配 4.14 内核时使用的调试和补丁脚本。 |
 | `ksu/tests/` | 适配过程中的测试程序：`hello.ko` 及其加载器 `keyadd`、`ksu_fdtest`、`sucheck`、`sudirect` 等。 |
 | `kernel/` | SukiSU 源码压缩包和 4.14 适配代码；内核源码 tar 不随仓库，见 [kernel/README.md](kernel/README.md)。 |
-| `manager/manager_base.apk` | 旧版管理器应用（v3.0.0，35000-6）的备份；它自带的 `ksud` 是 uapi 6，与本内核（35204-7）不匹配。 |
+| `manager/manager_base.apk` | SukiSU-Nova 官方 v3.0.0（35000-6）管理器 APK 的备份；它自带的 `ksud` 是 uapi 6，与本内核（35204-7）不匹配。 |
 | `state/allowlist.bin` | 设备上 `/data/adb/ksu/.allowlist` 的备份，其中包含 `com.android.shell`。 |
 | `screenshots/` | 管理器显示"越狱模式"的截图。 |
 | `logs/` | 成功加载模块时的 exploit 运行日志。 |
@@ -53,7 +53,7 @@ adb shell 'su -c id'
 - **不要运行 `xqsu`，不要结束 `xqroot` 进程。** `xqsu` 是旧客户端，日常使用模块的 `su`；`cl_root` 在进入 su daemon 前会清零窗口 PTE，但 `xqroot` 的 GPU 上下文仍有悬空映射，结束它仍可能导致异常。
 - **`/data/adb/ksud` 必须存在。** 内核的 sucompat 只有在该文件存在时，才把对 `/system/bin/su` 的执行重定向到 ksud；文件缺失时管理器显示"获取 Root 失败"。
 - 管理器如果在模块加载前已启动，界面不会显示"越狱模式"；强制停止并重新打开 `com.sukisu.nova` 即可刷新状态。
-- 管理器应用 v3.0.0（35000-6）自带的 `ksud` 是 uapi 6，本内核（35204-7）下刷写模块会报 `UAPI version mismatch: kernel=7, ksud=6`。需要使用 JITBreak v0.1.1 release 附带的管理器（`SukiSU_Nova_v3.0.0_35198-debug.apk`，35198，debug 签名，内置 uapi 7 的 `ksud`）并注册为 dynamic manager，步骤见 [JITBreak README](https://github.com/CommandPrompt-Wang/JITBreak-Huawei-Nova5#管理器)。
+- SukiSU-Nova 官方管理器 v3.0.0（35000-6）自带的 `ksud` 是 uapi 6，本内核（35204-7）下刷写模块会报 `UAPI version mismatch: kernel=7, ksud=6`。需要使用 JITBreak v0.1.1 release 附带的管理器（`SukiSU_Nova_v3.0.0_35198-debug.apk`，基于 SukiSU-Nova main 构建，35198，debug 签名，内置 uapi 7 的 `ksud`）并注册为 dynamic manager，步骤见 [JITBreak README](https://github.com/CommandPrompt-Wang/JITBreak-Huawei-Nova5#管理器)。
 - 管理器显示的钩子类型"Tracepoint Syscall Redirect"是内核上报的默认值；4.14 上实际使用的是直接替换 `sys_call_table` 表项的方式。
 - `su` 提供的进程域仍是 `u:r:shell:s0`，SELinux 处于 Enforcing 状态，需要特权限定域的操作会被拒绝。能力边界的详细列表见 [notes/06-kernelsu-late-load.md](../notes/06-kernelsu-late-load.md)。
 - `ksu/modsign/key.pem` 是模块签名私钥，请勿公开。
