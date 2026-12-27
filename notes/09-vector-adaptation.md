@@ -51,7 +51,7 @@ daemon 新增 `AppBridgeService`（`daemon/src/main/kotlin/org/matrix/vector/dae
 
 ## 注意事项与限制
 
-- system_server 不注入：需要 hook 系统框架的 Xposed 模块不可用，管理器显示"系统框架 未注入"。这是 Maple 兼容性限制，与 SELinux 和 root 无关。
+- system_server 不注入：需要 hook 系统框架的 Xposed 模块不可用，管理器显示"系统框架 未注入"。这是 Maple 兼容性限制，与 SELinux 和 root 无关。进一步验证：Maple 的 `InMemoryDexClassLoader` 返回 `InMemoryDexFile[cookie=null]`；改用文件式 `BaseDexClassLoader`/`DexFile.loadDex` 时，即使优化目录已归 system_server 所有、卸载 dex2oat 包装并在 permissive 下运行，对框架 dex 和 `/system/framework/am.jar` 仍以 `IOException` 失败。因此 system_server 注入需要把框架 dex 放进系统类路径或预编译 oat（涉及 init/ramdisk/系统镜像），或让 system_server 改用 ART（涉及 mygote/ramdisk），均超出本适配当前范围；app 进程注入不受影响。
 - 模块的 `sepolicy.rule` 不会生效：新增 SELinux 类型或规则必须修改 `rules414.c`、重新构建并签名内核模块后重新加载。
 - 管理器与 daemon 必须一起更新：分片实现改动后只更新一侧，两端的分片协议会不一致。
 - Vector 安装脚本在 `ro.maple.enable=1` 时向模块 `system.prop` 追加 `ro.maple.enable=0`。该属性变为 0 后 system_server 仍运行 Maple，即它不改变 system_server 的运行时选择。不要改动 `persist.mygote.*`、mygote 或 ramdisk 配置作为适配手段（原因见 [08-selinux-policy-edit.md](08-selinux-policy-edit.md) 的注意事项）。
