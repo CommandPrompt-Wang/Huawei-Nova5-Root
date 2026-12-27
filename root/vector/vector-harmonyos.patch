@@ -1,7 +1,7 @@
 From f4069baa92d797e059549e6179b39e54a09cbd0d Mon Sep 17 00:00:00 2001
 From: CommandPrompt-Wang <185619523@qq.com>
 Date: Sun, 27 Dec 2026 16:47:02 +0800
-Subject: [PATCH] Adapt Vector to HarmonyOS Maple devices (app-scope only)
+Subject: [PATCH 1/2] Adapt Vector to HarmonyOS Maple devices (app-scope only)
 
 - skip system_server injection: Maple's InMemoryDexClassLoader returns a
   null cookie for the framework dex, breaking system_server
@@ -349,6 +349,410 @@ index 001e85c..819f5bf 100644
  
      // Initialize our IPC bridge singleton.
      IPCBridge::GetInstance().Initialize(env_);
+-- 
+2.54.0.windows.1
+
+
+From 65400bccebcdf2a5eb7e6b01d50ef12486a5ef37 Mon Sep 17 00:00:00 2001
+From: CommandPrompt-Wang <185619523@qq.com>
+Date: Sun, 27 Dec 2026 17:30:24 +0800
+Subject: [PATCH 2/2] Fix manager package-list Binder replies on fragmented
+ buffers
+
+- vendor RikkaX ParcelableListSlice (MIT) with MAX_IPC_SIZE 32 KiB; a
+  64 KiB chunk plus Binder overhead was ~68.7 KiB and failed with
+  -ENOSPC in the manager's fragmented 1 MiB Binder buffer
+- serialise the manager's getInstalledPackagesFromAllUsers calls; the
+  store, module scan and app list previously pulled slices concurrently
+- drop the local PackageManager fallback, which added more large replies
+- declare the RikkaX license notice
+---
+ gradle/libs.versions.toml                     |   1 -
+ .../manager/data/repository/AppRepository.kt  |  27 ++--
+ .../manager/data/repository/RepoRepository.kt |   6 +-
+ .../matrix/vector/manager/ipc/DaemonClient.kt |  18 ++-
+ services/manager-service/LICENSE-RikkaX.txt   |  21 +++
+ services/manager-service/build.gradle.kts     |   2 +-
+ .../parcelablelist/ParcelableListSlice.aidl   |   3 +
+ .../BaseParcelableListSlice.java              | 134 ++++++++++++++++++
+ .../parcelablelist/ParcelableListSlice.java   |  65 +++++++++
+ 9 files changed, 249 insertions(+), 28 deletions(-)
+ create mode 100644 services/manager-service/LICENSE-RikkaX.txt
+ create mode 100644 services/manager-service/src/main/aidl/rikka/parcelablelist/ParcelableListSlice.aidl
+ create mode 100644 services/manager-service/src/main/java/rikka/parcelablelist/BaseParcelableListSlice.java
+ create mode 100644 services/manager-service/src/main/java/rikka/parcelablelist/ParcelableListSlice.java
+
+diff --git a/gradle/libs.versions.toml b/gradle/libs.versions.toml
+index 35747bd..44ded13 100644
+--- a/gradle/libs.versions.toml
++++ b/gradle/libs.versions.toml
+@@ -56,7 +56,6 @@ coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp"
+ 
+ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version = "1.13.0" }
+ 
+-rikkax-parcelablelist = { module = "dev.rikka.rikkax.parcelablelist:parcelablelist", version = "2.0.1" }
+ 
+ androidx-annotation = { module = "androidx.annotation:annotation", version = "1.11.0" }
+ 
+diff --git a/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/AppRepository.kt b/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/AppRepository.kt
+index bd3e90a..b6dbc28 100644
+--- a/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/AppRepository.kt
++++ b/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/AppRepository.kt
+@@ -140,15 +140,7 @@ class AppRepository(
+                 PackageManager.MATCH_UNINSTALLED_PACKAGES or
+                 MATCH_ANY_USER
+ 
+-        val result =
+-            daemonClient.getInstalledPackagesFromAllUsers(flags, filterNoProcess = false)
+-                .recoverCatching {
+-                    // On HarmonyOS the daemon's ParcelableListSlice cannot be pulled across the
+-                    // app boundary, so fall back to this user's package list for the manager UI.
+-                    packageManager.getInstalledPackages(
+-                        PackageManager.GET_META_DATA or PackageManager.MATCH_UNINSTALLED_PACKAGES
+-                    )
+-                }
++        val result = daemonClient.getInstalledPackagesFromAllUsers(flags, filterNoProcess = false)
+         val packages = result.getOrElse { return result }
+         if (generation.get() == startedAt) cachedModuleScan = packages
+         return Result.success(packages)
+@@ -178,17 +170,14 @@ class AppRepository(
+ 
+         val result = daemonClient.getInstalledPackagesFromAllUsers(flags, filterNoProcess = true)
+         val failure = result.exceptionOrNull()
+-        val packages =
+-            if (failure != null) {
+-                if (failure !is CancellationException) {
+-                    logW("apps: installed package list unavailable from daemon", failure)
+-                }
+-                runCatching { packageManager.getInstalledPackages(flags) }
+-                    .onFailure { logW("apps: local package list unavailable", it) }
+-                    .getOrElse { return emptyList() }
+-            } else {
+-                result.getOrNull() ?: emptyList()
++        if (failure != null) {
++            if (failure !is CancellationException) {
++                logW("apps: installed package list unavailable from daemon", failure)
+             }
++            return emptyList()
++        }
++
++        val packages = result.getOrNull() ?: emptyList()
+         val PER_USER_RANGE = 100000
+ 
+         val appList =
+diff --git a/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/RepoRepository.kt b/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/RepoRepository.kt
+index 8531ebf..78cd61e 100644
+--- a/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/RepoRepository.kt
++++ b/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/RepoRepository.kt
+@@ -53,11 +53,7 @@ private suspend fun DaemonClient.installedVersions(): Map<String, RepoVersion>?
+     val packages =
+         getInstalledPackagesFromAllUsers(0, false)
+             .onFailure { e -> logW("store: installed versions unavailable", e) }
+-            .getOrNull()
+-            ?: runCatching { ServiceLocator.context.packageManager.getInstalledPackages(0) }
+-                .onFailure { logW("store: local installed versions unavailable", it) }
+-                .getOrNull()
+-            ?: return null
++            .getOrNull() ?: return null
+     val versions = HashMap<String, RepoVersion>(packages.size)
+     for (info in packages) {
+         val version = RepoVersion(info.versionCodeCompat, info.versionName.orEmpty())
+diff --git a/manager/src/main/kotlin/org/matrix/vector/manager/ipc/DaemonClient.kt b/manager/src/main/kotlin/org/matrix/vector/manager/ipc/DaemonClient.kt
+index 9000b99..2ea6cb0 100644
+--- a/manager/src/main/kotlin/org/matrix/vector/manager/ipc/DaemonClient.kt
++++ b/manager/src/main/kotlin/org/matrix/vector/manager/ipc/DaemonClient.kt
+@@ -2,6 +2,8 @@ package org.matrix.vector.manager.ipc
+ 
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.withContext
+ import org.matrix.vector.ipc.IFrameworkInstallReceiver
+ import android.content.Intent
+@@ -179,11 +181,23 @@ class DaemonClient(private val serviceState: StateFlow<IManagerService?>) {
+ 
+     suspend fun getFrameworkVersionCode(): Result<Long> = runIpc { it.frameworkVersionCode }
+ 
++    /**
++     * One package-list slice transfer at a time.
++     *
++     * The slice holds a 1 MiB Binder buffer while its callback chunks are pulled; several
++     * concurrent callers (store, module scan, app list) exhausted the manager's 1 MiB Binder
++     * buffer and the callback replies failed with -ENOSPC. Serialising the calls keeps only one
++     * slice in flight, and the buffer is released before the next caller starts.
++     */
++    private val packageListMutex = Mutex()
++
+     suspend fun getInstalledPackagesFromAllUsers(
+         flags: Int,
+         filterNoProcess: Boolean,
+-    ): Result<List<android.content.pm.PackageInfo>> = runIpc { it.getInstalledPackagesFromAllUsers(flags, filterNoProcess).list
+-    }
++    ): Result<List<android.content.pm.PackageInfo>> =
++        packageListMutex.withLock {
++            runIpc { it.getInstalledPackagesFromAllUsers(flags, filterNoProcess).list }
++        }
+ 
+     suspend fun setModuleScope(
+         packageName: String,
+diff --git a/services/manager-service/LICENSE-RikkaX.txt b/services/manager-service/LICENSE-RikkaX.txt
+new file mode 100644
+index 0000000..9ba012d
+--- /dev/null
++++ b/services/manager-service/LICENSE-RikkaX.txt
+@@ -0,0 +1,21 @@
++The MIT License (MIT)
++
++Copyright (c) 2017 Rikka
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in
++all copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
++THE SOFTWARE.
+diff --git a/services/manager-service/build.gradle.kts b/services/manager-service/build.gradle.kts
+index de3a6dd..508c0d3 100644
+--- a/services/manager-service/build.gradle.kts
++++ b/services/manager-service/build.gradle.kts
+@@ -8,4 +8,4 @@ android {
+     namespace = "org.matrix.vector.managerservice"
+ }
+ 
+-dependencies { api(libs.rikkax.parcelablelist) }
++dependencies { compileOnly(libs.androidx.annotation) }
+diff --git a/services/manager-service/src/main/aidl/rikka/parcelablelist/ParcelableListSlice.aidl b/services/manager-service/src/main/aidl/rikka/parcelablelist/ParcelableListSlice.aidl
+new file mode 100644
+index 0000000..fcbda52
+--- /dev/null
++++ b/services/manager-service/src/main/aidl/rikka/parcelablelist/ParcelableListSlice.aidl
+@@ -0,0 +1,3 @@
++package rikka.parcelablelist;
++
++parcelable ParcelableListSlice<T>;
+diff --git a/services/manager-service/src/main/java/rikka/parcelablelist/BaseParcelableListSlice.java b/services/manager-service/src/main/java/rikka/parcelablelist/BaseParcelableListSlice.java
+new file mode 100644
+index 0000000..978b181
+--- /dev/null
++++ b/services/manager-service/src/main/java/rikka/parcelablelist/BaseParcelableListSlice.java
+@@ -0,0 +1,134 @@
++/*
++ * Copyright (c) 2017 Rikka
++ *
++ * Licensed under the MIT License; see LICENSE-RikkaX.txt in this directory.
++ *
++ * Vendored from RikkaApps/RikkaX (parcelablelist). Local change: MAX_IPC_SIZE is 32 KiB
++ * instead of 64 KiB. A 64 KiB slice chunk plus Binder overhead produced ~68.7 KiB replies,
++ * which failed with -ENOSPC in the manager's fragmented 1 MiB Binder buffer.
++ */
++
++package rikka.parcelablelist;
++
++import android.os.Binder;
++import android.os.IBinder;
++import android.os.Parcel;
++import android.os.Parcelable;
++import android.os.RemoteException;
++import android.util.Log;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import java.util.ArrayList;
++import java.util.Iterator;
++import java.util.List;
++
++public abstract class BaseParcelableListSlice<T> implements Parcelable {
++
++    private static final String TAG = "ParcelableListSlice";
++    private static final boolean DEBUG = false;
++
++    private static final int MAX_IPC_SIZE = 32 * 1024;
++
++    private final List<T> mList;
++
++    public BaseParcelableListSlice(@Nullable List<T> list) {
++        mList = list;
++    }
++
++    public final List<T> getList() {
++        return mList;
++    }
++
++    protected BaseParcelableListSlice(Parcel in) {
++        int size = in.readInt();
++        if (size == -1) {
++            mList = null;
++            return;
++        }
++        mList = new ArrayList<>(size);
++
++        readSliceFromParcel(mList, in);
++        if (DEBUG) Log.d(TAG, "Retrieved " + mList.size() + " of " + size);
++
++        if (mList.size() >= size) {
++            return;
++        }
++
++        IBinder binder = in.readStrongBinder();
++        do {
++            Parcel data = Parcel.obtain();
++            Parcel reply = Parcel.obtain();
++            try {
++                binder.transact(IBinder.FIRST_CALL_TRANSACTION, data, reply, 0);
++                readSliceFromParcel(mList, reply);
++
++                if (DEBUG) Log.d(TAG, "Retrieved " + mList.size() + " of " + size + " from extra binder");
++            } catch (RemoteException e) {
++                Log.w(TAG, "Failure retrieving array; only received " + mList.size() + " of " + size, e);
++                return;
++            } finally {
++                data.recycle();
++                reply.recycle();
++            }
++        } while (mList.size() < size);
++    }
++
++    private void readSliceFromParcel(List<T> list, Parcel in) {
++        int size = in.readInt();
++        for (int i = 0; i < size; i++) {
++            list.add(readElement(in));
++        }
++    }
++
++    @Override
++    public final void writeToParcel(Parcel dest, int flags) {
++        if (mList == null) {
++            dest.writeInt(-1);
++            return;
++        }
++
++        int size = mList.size();
++        dest.writeInt(size);
++
++        Iterator<T> iterator = mList.iterator();
++        writeSliceToParcel(iterator, dest, flags);
++
++        if (!iterator.hasNext()) {
++            return;
++        }
++
++        int writeFlags = flags;
++        IBinder binder = new Binder() {
++            @Override
++            protected boolean onTransact(int code, @NonNull Parcel data, @Nullable Parcel reply, int flags) {
++                if (code != IBinder.FIRST_CALL_TRANSACTION || reply == null) {
++                    return false;
++                }
++                writeSliceToParcel(iterator, reply, writeFlags);
++                return true;
++            }
++        };
++        dest.writeStrongBinder(binder);
++    }
++
++    private void writeSliceToParcel(Iterator<T> iterator, Parcel dest, int flags) {
++        int startPosition = dest.dataPosition();
++        dest.writeInt(0);
++        int size = 0;
++
++        while (iterator.hasNext() && dest.dataSize() < MAX_IPC_SIZE) {
++            writeElement(iterator.next(), dest, flags);
++            size++;
++        }
++        int position = dest.dataPosition();
++        dest.setDataPosition(startPosition);
++        dest.writeInt(size);
++        dest.setDataPosition(position);
++    }
++
++    public abstract T readElement(Parcel in);
++
++    public abstract void writeElement(T parcelable, Parcel dest, int writeFlags);
++}
+diff --git a/services/manager-service/src/main/java/rikka/parcelablelist/ParcelableListSlice.java b/services/manager-service/src/main/java/rikka/parcelablelist/ParcelableListSlice.java
+new file mode 100644
+index 0000000..2dc0401
+--- /dev/null
++++ b/services/manager-service/src/main/java/rikka/parcelablelist/ParcelableListSlice.java
+@@ -0,0 +1,65 @@
++/*
++ * Copyright (c) 2017 Rikka
++ *
++ * Licensed under the MIT License; see LICENSE-RikkaX.txt in this directory.
++ *
++ * Vendored from RikkaApps/RikkaX (parcelablelist) alongside BaseParcelableListSlice.
++ */
++
++package rikka.parcelablelist;
++
++import android.os.Parcel;
++import android.os.Parcelable;
++
++import androidx.annotation.Nullable;
++
++import java.util.Collections;
++import java.util.List;
++
++public class ParcelableListSlice<T extends Parcelable> extends BaseParcelableListSlice<T> {
++
++    public static <T extends Parcelable> ParcelableListSlice<T> emptyList() {
++        return new ParcelableListSlice<T>(Collections.<T>emptyList());
++    }
++
++    public ParcelableListSlice(@Nullable List<T> list) {
++        super(list);
++    }
++
++    private ParcelableListSlice(Parcel in) {
++        super(in);
++    }
++
++    @Override
++    public T readElement(Parcel in) {
++        return in.readParcelable(ParcelableListSlice.class.getClassLoader());
++    }
++
++    @Override
++    public void writeElement(T parcelable, Parcel dest, int writeFlags) {
++        dest.writeParcelable(parcelable, writeFlags);
++    }
++
++    @Override
++    public int describeContents() {
++        int contents = 0;
++        final List<T> list = getList();
++        for (int i = 0; i < list.size(); i++) {
++            contents |= list.get(i).describeContents();
++        }
++        return contents;
++    }
++
++    @SuppressWarnings("rawtypes")
++    public static final Creator<ParcelableListSlice> CREATOR = new Creator<ParcelableListSlice>() {
++        @Override
++        public ParcelableListSlice createFromParcel(Parcel in) {
++            return new ParcelableListSlice(in);
++        }
++
++        @Override
++        public ParcelableListSlice[] newArray(int size) {
++            return new ParcelableListSlice[size];
++        }
++    };
++}
 -- 
 2.54.0.windows.1
 

@@ -4,7 +4,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `vector-harmonyos.patch` | 相对 Vector 上游 `7afa2b8` 的源码补丁，对应本地提交 `f4069ba`，只包含 app 进程注入和 daemon 直连的改动，以及 Windows 构建修正 |
+| `vector-harmonyos.patch` | 相对 Vector 上游 `7afa2b8` 的源码补丁，对应本地提交 `f4069ba` 和 `65400bc`（后者是 Binder 缓冲区修复），包含 app 进程注入、daemon 直连、Binder 分片修复和 Windows 构建修正 |
 | `Vector-vcanary-3120-1-Release.zip` | 用该补丁构建的模块 zip，包含 `zygisk_vector` 模块、daemon、管理器、框架 dex 和 32/64 位 `libzygisk.so` |
 | `manager.apk` | zip 中的管理器，调试密钥签名，安装时使用 `adb install -t` |
 | `vectortest/` | 用于验证的最小 legacy Xposed 模块源码和构建好的 APK |
@@ -31,7 +31,7 @@ adb shell 'su -c "/data/adb/modules/zygisk_vector/cli scope add com.example.vect
 adb shell 'su -c "/data/adb/ksud soft-reboot"'
 ```
 
-模块管理使用 `/data/adb/modules/zygisk_vector/cli`，例如 `cli modules enable <包名>`、`cli scope add <模块包名> <应用包名>/<用户 id>`、`cli status`。管理器的模块列表页在当前流程下不能读取软件包列表，详见笔记。
+模块管理使用 `/data/adb/modules/zygisk_vector/cli`，例如 `cli modules enable <包名>`、`cli scope add <模块包名> <应用包名>/<用户 id>`、`cli status`。管理器的模块列表页可以列出模块并编辑作用域；验证用的 legacy 模块需要声明 `xposedminversion` 元数据，详见笔记。
 
 ## 应用补丁并重新构建
 
@@ -55,4 +55,4 @@ git am /path/to/vector-harmonyos.patch
 
 ## 许可证
 
-Vector 及其衍生补丁和构建产物按 GPL-3.0 分发；上游源码见 <https://github.com/JingMatrix/Vector>。本目录中的 `LICENSE` 是 Vector 的许可证副本。
+Vector 及其衍生补丁和构建产物按 GPL-3.0 分发；上游源码见 <https://github.com/JingMatrix/Vector>。本目录中的 `LICENSE` 是 Vector 的许可证副本。补丁包含 RikkaX 的 `ParcelableListSlice`（MIT 许可）的本地副本，许可证在 `services/manager-service/LICENSE-RikkaX.txt`。
