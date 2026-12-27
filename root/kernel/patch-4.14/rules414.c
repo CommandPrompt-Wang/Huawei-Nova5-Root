@@ -52,6 +52,10 @@ static void ksu_apply_rules(struct policydb *db)
     ksu_type(db, "ksu", "domain");
     ksu_type(db, "ksu_file", "file_type");
     ksu_typeattribute(db, "ksu_file", "mlstrustedobject");
+    ksu_type(db, "xposed_file", "file_type");
+    ksu_typeattribute(db, "xposed_file", "mlstrustedobject");
+    ksu_type(db, "xposed_data", "file_type");
+    ksu_typeattribute(db, "xposed_data", "mlstrustedobject");
 
     /* permissive domains for the validation (revisit later) */
     ksu_permissive(db, "shell");
@@ -78,6 +82,27 @@ static void ksu_apply_rules(struct policydb *db)
     ksu_allow(db, "domain", "lsposed_file", "file", NULL);
     ksu_allow(db, "system_server", "apk_data_file", "file", "execute");
     ksu_allow(db, "installd", "dex2oat", "process2", "nosuid_transition");
+
+    /* Vector sepolicy.rule, plus the app-domain lookup needed by the
+     * direct app-to-daemon bridge (HarmonyOS/Maple adaptation). */
+    ksu_allow(db, "appdomain", "default_android_service", "service_manager", "find");
+    ksu_allow(db, "dex2oat", "dex2oat_exec", "file", "execute_no_trans");
+    ksu_allow(db, "dex2oat", "system_linker_exec", "file", "execute_no_trans");
+    ksu_allow(db, "shell", "shell", "dir", "write");
+    ksu_allow(db, "dex2oat", "xposed_file", "file", NULL);
+    ksu_allow(db, "dex2oat", "xposed_file", "dir", NULL);
+    ksu_allow(db, "installd", "xposed_file", "file", NULL);
+    ksu_allow(db, "installd", "xposed_file", "dir", NULL);
+    ksu_allow(db, "isolated_app", "xposed_file", "file", NULL);
+    ksu_allow(db, "isolated_app", "xposed_file", "dir", NULL);
+    ksu_allow(db, "shell", "xposed_file", "file", NULL);
+    ksu_allow(db, "shell", "xposed_file", "dir", NULL);
+    ksu_allow(db, "dex2oat", "unlabeled", "file", NULL);
+    ksu_allow(db, "dex2oat", "tmpfs", "file", NULL);
+    ksu_allow(db, "zygote", "dex2oat", "unix_stream_socket", NULL);
+    ksu_allow(db, "domain", "xposed_data", "file", NULL);
+    ksu_allow(db, "domain", "xposed_data", "dir", NULL);
+    ksu_allow(db, "system_server", "default_android_service", "service_manager", "find");
 
     /* basic KernelSU rules for the ksu domain */
     ksu_allow(db, "domain", "ksu_file", NULL, NULL);

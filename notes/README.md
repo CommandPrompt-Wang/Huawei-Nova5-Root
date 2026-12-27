@@ -14,6 +14,7 @@
 | [06-kernelsu-late-load.md](06-kernelsu-late-load.md) | SukiSU-Nova 在 4.14 上的适配、模块签名绕过、一步式加载流程、`su` 的修复、稳定性问题、当前 root 的能力边界 |
 | [07-lessons-and-references.md](07-lessons-and-references.md) | 经实测验证的经验教训、参考资料、仓库产物索引 |
 | [08-selinux-policy-edit.md](08-selinux-policy-edit.md) | SELinux 策略编辑：路线 1（COW 策略编辑）与路线 3（sucompat 接管 `setenforce` 并控制路线 1 的 permissive 状态）、`u:r:ksu:s0` 域、交互式 `su` 的 fd wrapper 修复、模块启用验证（Zygisk Next 可用，LSPosed 不可行） |
+| [09-vector-adaptation.md](09-vector-adaptation.md) | Vector 在 HarmonyOS 上的适配：跳过 system_server 注入、app 进程直连 daemon、新增的 SELinux 规则、Windows 构建修正、测试结果与管理器现状 |
 
 ## 原始记录
 

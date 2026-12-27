@@ -77,8 +77,9 @@
 | 管理器安装包与截图 | `root/manager/`、`root/screenshots/` |
 | 4.14 适配代码 | `root/kernel/patch-4.14/` |
 | route1 签名模块（COW 策略编辑 + `u:r:ksu:s0`） | `root/ksu/modsign/kernelsu_signed_route1_cowfull4.ko`（源码：`root/kernel/patch-4.14/sepolicy_cow414.c`、`rules414.c`、`shims414.c.fixed`） |
-| route1+route3 合并模块（可发布） | `root/ksu/modsign/kernelsu_signed_route1_route3.ko`（源码：`root/kernel/patch-4.14/` 的 `sepolicy_cow414.c`、`rules414.c`、`enforce_hijack.c/h`、`route3_apply.py`、`shims414.c.fixed`、`file_wrapper_414.patch`） |
+| route1+route3 合并模块（可发布） | `root/ksu/modsign/kernelsu_signed_route1_route3.ko`（5,515,698 字节，SHA256 `EA3A934547050B8313EB0446DEB08E6322101E6B2844EB7E60DF9320E3A37ECB`，含 Vector 适配规则；源码：`root/kernel/patch-4.14/` 的 `sepolicy_cow414.c`、`rules414.c`、`enforce_hijack.c/h`、`route3_apply.py`、`shims414.c.fixed`、`file_wrapper_414.patch`） |
 | SELinux 策略编辑与 setenforce 控制笔记 | `notes/08-selinux-policy-edit.md`（原始记录见 `notes/appendix/2026-12-26-to-27-route1-selinux-work-log.md`） |
+| Vector 适配补丁、模块与管理器 | `root/vector/`，说明见 `notes/09-vector-adaptation.md` |
 | 内核源码压缩包 | 不随仓库；百度网盘 Huawei-ROM（链接见 [04-bootloader-unlock.md](04-bootloader-unlock.md) 的"降级包存档"） |
 | exploit 运行日志 | `root/logs/` |
 | COM1.0 工具、驱动与照片 | `savior/` |

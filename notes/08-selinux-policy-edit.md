@@ -95,13 +95,13 @@ HarmonyOS 2.0.291 的 4.14 内核把 SELinux 策略数据放在 HKIP 的 prmem �
 
 ## 合并后的模块
 
-可发布版本是 `root/ksu/modsign/kernelsu_signed_route1_route3.ko`（5,506,514 字节，SHA256 `0EEE82BB1849C01D4E40FD3A5C815627983836A7CCC4D4D71B1E12E640DA970C`），它同时包含路线 1、路线 3 以及上述 fd wrapper 修复。只包含路线 1 的验证版本仍保留为 `root/ksu/modsign/kernelsu_signed_route1_cowfull4.ko`（5,423,506 字节，SHA256 `3851137026770C975911DBE67B595D36045C6009C617B17C060D98CF62975885`）。
+可发布版本是 `root/ksu/modsign/kernelsu_signed_route1_route3.ko`（5,515,698 字节，SHA256 `EA3A934547050B8313EB0446DEB08E6322101E6B2844EB7E60DF9320E3A37ECB`），它同时包含路线 1、路线 3、上述 fd wrapper 修复，以及 Vector 适配所需的 SELinux 规则（`xposed_file`、`xposed_data` 两个类型、`appdomain` 对 `default_android_service` 的 `find` 权限，以及 Vector `sepolicy.rule` 的其余规则，见 [09-vector-adaptation.md](09-vector-adaptation.md)）。只包含路线 1 的验证版本仍保留为 `root/ksu/modsign/kernelsu_signed_route1_cowfull4.ko`（5,423,506 字节，SHA256 `3851137026770C975911DBE67B595D36045C6009C617B17C060D98CF62975885`）。
 
 两者与基础 `kernelsu_signed.ko` 的差别如下：
 
 - 基础模块：`sepolicy_stub414.c`、`rules_stub414.c` 为占位实现，`su` 域为 `u:r:shell:s0`，模块启用所需的 `ctl.start`、`ctl.stop` 被 SELinux 拒绝。
 - 路线 1 模块：增加 `sepolicy_cow414.c` 并替换 `rules414.c`，创建 `u:r:ksu:s0` 域，应用 Zygisk Next 与 LSPosed 的规则。
-- 合并模块：在路线 1 的基础上再增加 `enforce_hijack.c/h`，使 `setenforce` 能够切换整份策略的 permissive 状态，并包含 `infra/file_wrapper.c` 的 4.14 参数修复，使交互式 `su` 可以正常工作。
+- 合并模块：在路线 1 的基础上再增加 `enforce_hijack.c/h`，使 `setenforce` 能够切换整份策略的 permissive 状态，并包含 `infra/file_wrapper.c` 的 4.14 参数修复，使交互式 `su` 可以正常工作；`rules414.c` 同时包含 Vector 适配所需的规则。
 
 设备上的管理器已更新为 JITBreak 特供版 `SukiSU_Nova_v3.0.0_35199-release.apk`（versionCode 35199，versionName v3.0.0，SHA256 `A0DBC293B0DDFD58DBD045EA4942D8F2F977D1BF14B44E12CB37AA5EF535C82F`），其内置的 `ksud` 为 uapi 7，与本机内核模块（内核侧 35204，UAPI 7）匹配。
 
@@ -111,6 +111,7 @@ HarmonyOS 2.0.291 的 4.14 内核把 SELinux 策略数据放在 HKIP 的 prmem �
 
 - **Zygisk Next 1.5.3-880**：软重启之后 `zygote_states:3`，zygote64 与 system_server 的 maps 中出现 `libzygisk.so`；用最小 Zygisk 探针模块（源码见 [archived/zygprobe](../archived/zygprobe/)）验证了 app 进程的 `preAppSpecialize`、`postAppSpecialize` 回调，以及 system_server 的 `preServerSpecialize`、`postServerSpecialize` 回调都会执行。
 - **LSPosed**：SELinux 层面的障碍（`shouldSkipSystemServer()` 所需的 `system_server -> system_server` process `execmem` 权限，以及 `lsposed_file` 的访问权限）在路线 1 修复之后全部消除，但 LSPosed 仍然无法激活。system_server 中的框架 dex 通过 `InMemoryDexClassLoader` 加载时得到 `InMemoryDexFile[cookie=null]`，随后抛出 `ClassNotFoundException`；1.9.2 与 2.2.3 两个版本表现相同，2.2.3 还会触发 lspd 的 native 崩溃以及 system_server 在 `DexFile` finalize 阶段的 SIGSEGV。对照实验表明，本机 Maple 运行时的 `InMemoryDexClassLoader` 本身可用：在以 root 身份运行的 `app_process` 中，无论使用直接 ByteBuffer、只读 mmap、SharedMemory 映射还是 JNI `NewDirectByteBuffer`，都能成功加载同一个 `framework/lspd.dex`。因此失败只发生在 system_server 的 postServer 加载路径，属于 LSPosed 与 Maple 运行时的兼容性问题，与 SELinux 和 root 无关。结论是 LSPosed 在本机型上不可行。
+- **Vector**：按 [09-vector-adaptation.md](09-vector-adaptation.md) 修改后，app 进程的 legacy Xposed 模块可以正常加载，`handleLoadPackage` 和 `Activity.onResume` hook 均已在 `system_app` 和 `untrusted_app_27` 进程上验证；system_server 仍然不注入，需要系统框架的模块不可用。模块的 `sepolicy.rule` 不会生效，Vector 的规则已经写入 `rules414.c`。
 
 ## 构建与签名
 

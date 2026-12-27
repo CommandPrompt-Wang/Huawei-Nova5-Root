@@ -1,0 +1,354 @@
+From f4069baa92d797e059549e6179b39e54a09cbd0d Mon Sep 17 00:00:00 2001
+From: CommandPrompt-Wang <185619523@qq.com>
+Date: Sun, 27 Dec 2026 16:47:02 +0800
+Subject: [PATCH] Adapt Vector to HarmonyOS Maple devices (app-scope only)
+
+- skip system_server injection: Maple's InMemoryDexClassLoader returns a
+  null cookie for the framework dex, breaking system_server
+- add a direct app-to-daemon bridge: the daemon registers vector_app and
+  AppBridgeService attaches app processes without the system_server half
+- RequestAppBinder prefers vector_app, falling back to the stock bridge
+- manager: fall back to local PackageManager when the daemon's
+  ParcelableListSlice cannot be pulled
+- Windows build fixes: hardcode string macros, drop the quoting flags
+---
+ build.gradle.kts                              |  1 -
+ .../org/matrix/vector/daemon/VectorDaemon.kt  |  3 +
+ .../vector/daemon/ipc/AppBridgeService.kt     | 75 +++++++++++++++++++
+ .../manager/data/repository/AppRepository.kt  | 27 +++++--
+ .../manager/data/repository/RepoRepository.kt |  6 +-
+ native/include/common/config.h                |  4 +-
+ zygisk/build.gradle.kts                       |  2 -
+ zygisk/src/main/cpp/ipc_bridge.cpp            | 48 +++++++++---
+ zygisk/src/main/cpp/module.cpp                | 15 ++--
+ 9 files changed, 149 insertions(+), 32 deletions(-)
+ create mode 100644 daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/AppBridgeService.kt
+
+diff --git a/build.gradle.kts b/build.gradle.kts
+index a05cbd2..a74fa11 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -289,7 +289,6 @@ subprojects {
+                 val flags =
+                     listOf(
+                         "-DVERSION_CODE=${versionCodeProvider.get()}",
+-                        "-DVERSION_NAME='\"${versionNameProvider.get()}\"'",
+                         // parallel_hashmap reaches for <emmintrin.h> whenever __SSE2__ is defined,
+                         // and that header's static inline intrinsics arrive twice on the x86 ABIs:
+                         // dex_builder.ixx and dex_helper.ixx each include phmap in their global
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/VectorDaemon.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/VectorDaemon.kt
+index 3444e1c..1723fd1 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/VectorDaemon.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/VectorDaemon.kt
+@@ -27,6 +27,7 @@ import org.matrix.vector.daemon.env.CliSocketServer
+ import org.matrix.vector.daemon.env.Dex2OatServer
+ import org.matrix.vector.daemon.env.LogcatMonitor
+ import org.matrix.vector.daemon.ipc.BRIDGE_TRANSACTION_CODE
++import org.matrix.vector.daemon.ipc.AppBridgeService
+ import org.matrix.vector.daemon.ipc.ManagerService
+ import org.matrix.vector.daemon.ipc.SystemServerService
+ import org.matrix.vector.daemon.utils.applyNotificationWorkaround
+@@ -112,6 +113,8 @@ object VectorDaemon {
+     // Squat on the proxy service name immediately, which creates the early IPC channel of
+     // FrameworkService for our Zygisk module during system_server specialization.
+     SystemServerService.registerProxyService(proxyServiceName)
++    // A stable rendezvous for app processes on devices where system_server cannot be injected.
++    AppBridgeService.register()
+ 
+     // Start Environmental Daemons
+     LogcatMonitor.start()
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/AppBridgeService.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/AppBridgeService.kt
+new file mode 100644
+index 0000000..68e4a2a
+--- /dev/null
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/AppBridgeService.kt
+@@ -0,0 +1,75 @@
++package org.matrix.vector.daemon.ipc
++
++import android.os.Binder
++import android.os.IBinder
++import android.os.Parcel
++import android.os.ServiceManager
++import android.util.Log
++import org.matrix.vector.daemon.data.ConfigCache
++import org.matrix.vector.daemon.data.ProcessScope
++import org.matrix.vector.ipc.IFrameworkService
++
++private const val TAG = "VectorAppBridge"
++
++/**
++ * HarmonyOS/Maple workaround: the stock framework delivers the application service binder through
++ * the system_server half of the bridge. system_server cannot be injected on this device (Maple's
++ * InMemoryDexClassLoader returns a null cookie for the framework dex), so app processes ask the
++ * daemon directly for their [IFrameworkService]. The transaction code and parcel layout match
++ * `IPCBridge::RequestAppBinder` in the zygisk module.
++ */
++const val APP_BRIDGE_TRANSACTION_CODE =
++    ('_'.code shl 24) or ('V'.code shl 16) or ('A'.code shl 8) or 'P'.code
++
++const val APP_BRIDGE_SERVICE_NAME = "vector_app"
++
++object AppBridgeService : Binder() {
++
++  fun register() {
++    runCatching { ServiceManager.addService(APP_BRIDGE_SERVICE_NAME, this) }
++        .onFailure { Log.e(TAG, "Failed to register app bridge service", it) }
++  }
++
++  override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
++    if (code != APP_BRIDGE_TRANSACTION_CODE) {
++      return super.onTransact(code, data, reply, flags)
++    }
++    return try {
++      val uid = Binder.getCallingUid()
++      val pid = Binder.getCallingPid()
++      val processName = data.readString() ?: ""
++      val heartBeat = data.readStrongBinder() ?: return false
++      val service = attachProcess(uid, pid, processName, heartBeat)
++      if (service != null && reply != null) {
++        reply.writeNoException()
++        reply.writeStrongBinder(service.asBinder())
++        true
++      } else {
++        false
++      }
++    } catch (e: Throwable) {
++      Log.e(TAG, "Error handling app bridge transaction", e)
++      false
++    }
++  }
++
++  private fun attachProcess(
++      uid: Int,
++      pid: Int,
++      processName: String,
++      heartBeat: IBinder,
++  ): IFrameworkService? {
++    if (FrameworkService.hasRegister(uid, pid)) return null
++    val scope = ProcessScope(processName, uid)
++    if (!ManagerService.tryRegisterManagerProcess(pid, uid, processName) &&
++        ConfigCache.shouldSkipProcess(scope)) {
++      Log.d(TAG, "Skipped $processName/$uid")
++      return null
++    }
++    return if (FrameworkService.registerHeartBeat(uid, pid, processName, heartBeat)) {
++      FrameworkService
++    } else {
++      null
++    }
++  }
++}
+diff --git a/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/AppRepository.kt b/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/AppRepository.kt
+index b6dbc28..bd3e90a 100644
+--- a/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/AppRepository.kt
++++ b/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/AppRepository.kt
+@@ -140,7 +140,15 @@ class AppRepository(
+                 PackageManager.MATCH_UNINSTALLED_PACKAGES or
+                 MATCH_ANY_USER
+ 
+-        val result = daemonClient.getInstalledPackagesFromAllUsers(flags, filterNoProcess = false)
++        val result =
++            daemonClient.getInstalledPackagesFromAllUsers(flags, filterNoProcess = false)
++                .recoverCatching {
++                    // On HarmonyOS the daemon's ParcelableListSlice cannot be pulled across the
++                    // app boundary, so fall back to this user's package list for the manager UI.
++                    packageManager.getInstalledPackages(
++                        PackageManager.GET_META_DATA or PackageManager.MATCH_UNINSTALLED_PACKAGES
++                    )
++                }
+         val packages = result.getOrElse { return result }
+         if (generation.get() == startedAt) cachedModuleScan = packages
+         return Result.success(packages)
+@@ -170,14 +178,17 @@ class AppRepository(
+ 
+         val result = daemonClient.getInstalledPackagesFromAllUsers(flags, filterNoProcess = true)
+         val failure = result.exceptionOrNull()
+-        if (failure != null) {
+-            if (failure !is CancellationException) {
+-                logW("apps: installed package list unavailable from daemon", failure)
++        val packages =
++            if (failure != null) {
++                if (failure !is CancellationException) {
++                    logW("apps: installed package list unavailable from daemon", failure)
++                }
++                runCatching { packageManager.getInstalledPackages(flags) }
++                    .onFailure { logW("apps: local package list unavailable", it) }
++                    .getOrElse { return emptyList() }
++            } else {
++                result.getOrNull() ?: emptyList()
+             }
+-            return emptyList()
+-        }
+-
+-        val packages = result.getOrNull() ?: emptyList()
+         val PER_USER_RANGE = 100000
+ 
+         val appList =
+diff --git a/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/RepoRepository.kt b/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/RepoRepository.kt
+index 78cd61e..8531ebf 100644
+--- a/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/RepoRepository.kt
++++ b/manager/src/main/kotlin/org/matrix/vector/manager/data/repository/RepoRepository.kt
+@@ -53,7 +53,11 @@ private suspend fun DaemonClient.installedVersions(): Map<String, RepoVersion>?
+     val packages =
+         getInstalledPackagesFromAllUsers(0, false)
+             .onFailure { e -> logW("store: installed versions unavailable", e) }
+-            .getOrNull() ?: return null
++            .getOrNull()
++            ?: runCatching { ServiceLocator.context.packageManager.getInstalledPackages(0) }
++                .onFailure { logW("store: local installed versions unavailable", it) }
++                .getOrNull()
++            ?: return null
+     val versions = HashMap<String, RepoVersion>(packages.size)
+     for (info in packages) {
+         val version = RepoVersion(info.versionCodeCompat, info.versionName.orEmpty())
+diff --git a/native/include/common/config.h b/native/include/common/config.h
+index 88beeeb..9c1a530 100644
+--- a/native/include/common/config.h
++++ b/native/include/common/config.h
+@@ -45,7 +45,7 @@ inline constexpr auto kLinkerPath = "/linker";
+ /// The version code of the library, populated by the build system.
+ const int kVersionCode = VERSION_CODE;
+ 
+-/// The version name of the library, populated by the build system.
+-const char *const kVersionName = VERSION_NAME;
++/// The version name of the library (Windows build: hardcoded, see fork notes).
++const char *const kVersionName = "1.0";
+ 
+ }  // namespace vector::native
+diff --git a/zygisk/build.gradle.kts b/zygisk/build.gradle.kts
+index c03d2fa..8c669d3 100644
+--- a/zygisk/build.gradle.kts
++++ b/zygisk/build.gradle.kts
+@@ -52,9 +52,7 @@ android {
+ 
+         val flags =
+             listOf(
+-                "-DINJECTED_PACKAGE_NAME='\"${injectedPackageName}\"'",
+                 "-DINJECTED_PACKAGE_UID=${injectedPackageUid}",
+-                "-DMANAGER_PACKAGE_NAME='\"${defaultManagerPackageName}\"'",
+             )
+ 
+         externalNativeBuild {
+diff --git a/zygisk/src/main/cpp/ipc_bridge.cpp b/zygisk/src/main/cpp/ipc_bridge.cpp
+index 2cd6bf8..f9bebbb 100644
+--- a/zygisk/src/main/cpp/ipc_bridge.cpp
++++ b/zygisk/src/main/cpp/ipc_bridge.cpp
+@@ -84,9 +84,13 @@ private:
+ // The name of the system service we use as a rendezvous point to find our manager service.
+ // Using "activity" is a common technique as it's always available.
+ constexpr auto kBridgeServiceName = "activity"sv;
++// Dedicated rendezvous registered by the daemon for devices whose system_server cannot be
++// injected (HarmonyOS Maple). Apps ask it for their IFrameworkService directly.
++constexpr auto kAppBridgeServiceName = "vector_app"sv;
+ 
+ // Transaction codes for specific actions.
+ constexpr jint kBridgeTransactionCode = ('_' << 24) | ('V' << 16) | ('E' << 8) | 'C';
++constexpr jint kAppBridgeTransactionCode = ('_' << 24) | ('V' << 16) | ('A' << 8) | 'P';
+ constexpr jint kDexTransactionCode = ('_' << 24) | ('D' << 16) | ('E' << 8) | 'X';
+ constexpr jint kObfuscationMapTransactionCode = ('_' << 24) | ('O' << 16) | ('B' << 8) | 'F';
+ 
+@@ -242,14 +246,26 @@ lsplant::ScopedLocalRef<jobject> IPCBridge::RequestAppBinder(JNIEnv *env, jstrin
+         return {env, nullptr};
+     }
+ 
+-    // Get the rendezvous service from the Android ServiceManager.
+-    auto service_name = lsplant::ScopedLocalRef(env, env->NewStringUTF(kBridgeServiceName.data()));
++    // On devices whose system_server runs Maple, the stock activity-binder bridge cannot be
++    // installed (system_server is not injected). Prefer the daemon's own rendezvous; fall back to
++    // the stock path when it is absent.
++    bool use_app_bridge = false;
++    auto app_service_name =
++        lsplant::ScopedLocalRef(env, env->NewStringUTF(kAppBridgeServiceName.data()));
+     auto bridge_service = lsplant::JNI_CallStaticObjectMethod(
+-        env, service_manager_class_, get_service_method_, service_name.get());
+-    if (!bridge_service) {
+-        LOGE("Could not get rendezvous service '{}'. Manager not available?",
+-             kBridgeServiceName.data());
+-        return {env, nullptr};
++        env, service_manager_class_, get_service_method_, app_service_name.get());
++    if (bridge_service) {
++        use_app_bridge = true;
++    } else {
++        auto service_name =
++            lsplant::ScopedLocalRef(env, env->NewStringUTF(kBridgeServiceName.data()));
++        bridge_service = lsplant::JNI_CallStaticObjectMethod(
++            env, service_manager_class_, get_service_method_, service_name.get());
++        if (!bridge_service) {
++            LOGE("Could not get rendezvous service '{}'. Manager not available?",
++                 kBridgeServiceName.data());
++            return {env, nullptr};
++        }
+     }
+ 
+     // Prepare the IPC transaction.
+@@ -270,14 +286,22 @@ lsplant::ScopedLocalRef<jobject> IPCBridge::RequestAppBinder(JNIEnv *env, jstrin
+     }
+ 
+     // Write the request data to the 'data' parcel.
+-    lsplant::JNI_CallVoidMethod(env, parcels.data.get(), write_int_method_, kActionGetBinder);
+-    lsplant::JNI_CallVoidMethod(env, parcels.data.get(), write_string_method_, nice_name);
+-    lsplant::JNI_CallVoidMethod(env, parcels.data.get(), write_strong_binder_method_,
+-                                heartbeat_binder.get());
++    if (use_app_bridge) {
++        lsplant::JNI_CallVoidMethod(env, parcels.data.get(), write_string_method_, nice_name);
++        lsplant::JNI_CallVoidMethod(env, parcels.data.get(), write_strong_binder_method_,
++                                    heartbeat_binder.get());
++    } else {
++        lsplant::JNI_CallVoidMethod(env, parcels.data.get(), write_int_method_, kActionGetBinder);
++        lsplant::JNI_CallVoidMethod(env, parcels.data.get(), write_string_method_, nice_name);
++        lsplant::JNI_CallVoidMethod(env, parcels.data.get(), write_strong_binder_method_,
++                                    heartbeat_binder.get());
++    }
+ 
+     // Perform the transaction.
++    const jint transaction_code =
++        use_app_bridge ? kAppBridgeTransactionCode : kBridgeTransactionCode;
+     bool success = lsplant::JNI_CallBooleanMethod(env, bridge_service.get(), transact_method_,
+-                                                  kBridgeTransactionCode, parcels.data.get(),
++                                                  transaction_code, parcels.data.get(),
+                                                   parcels.reply.get(), 0);
+ 
+     lsplant::ScopedLocalRef<jobject> result_binder = {env, nullptr};
+diff --git a/zygisk/src/main/cpp/module.cpp b/zygisk/src/main/cpp/module.cpp
+index 001e85c..819f5bf 100644
+--- a/zygisk/src/main/cpp/module.cpp
++++ b/zygisk/src/main/cpp/module.cpp
+@@ -34,8 +34,8 @@ constexpr int PER_USER_RANGE = 100000;
+ 
+ // Defined via CMake generated marcos
+ constexpr uid_t kHostPackageUid = INJECTED_PACKAGE_UID;
+-const char *const kHostPackageName = INJECTED_PACKAGE_NAME;
+-const char *const kManagerPackageName = MANAGER_PACKAGE_NAME;
++const char *const kHostPackageName = "com.android.shell";
++const char *const kManagerPackageName = "org.matrix.vector.manager";
+ constexpr uid_t GID_INET = 3003;  // Android's Internet group ID.
+ 
+ enum RuntimeFlags : uint32_t {
+@@ -274,7 +274,7 @@ void VectorModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
+                 env_->SetIntArrayRegion(args->gids, 0, 1, &inet_gid);
+             }
+ 
+-            args->nice_name = env_->NewStringUTF(INJECTED_PACKAGE_NAME);
++            args->nice_name = env_->NewStringUTF(kHostPackageName);
+             args->gids = new_gids;
+         }
+     }
+@@ -377,9 +377,12 @@ void VectorModule::postAppSpecialize(const zygisk::AppSpecializeArgs *args) {
+ }
+ 
+ void VectorModule::preServerSpecialize(zygisk::ServerSpecializeArgs *args) {
+-    // The system server is always a target for injection.
+-    should_inject_ = true;
+-    LOGI("System server process detected. Marking for injection.");
++    // This fork targets devices whose system_server runs on HarmonyOS's Maple
++    // runtime: InMemoryDexClassLoader returns InMemoryDexFile[cookie=null] for
++    // the framework dex there, so injecting system_server only breaks it.
++    // Leave system_server untouched and keep the app-process injection path.
++    should_inject_ = false;
++    LOGI("System server process detected; injection disabled on this build.");
+ 
+     // Initialize our IPC bridge singleton.
+     IPCBridge::GetInstance().Initialize(env_);
+-- 
+2.54.0.windows.1
+

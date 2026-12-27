@@ -12,11 +12,12 @@
 | `exploit/deploy_ksu3.ps1` | 循环执行 exploit，直到 `/proc/modules` 中 `kernelsu` 达到 `Live`。每轮最长等待 100 秒，默认最多 10 轮。 |
 | `exploit/run_sf.ps1` | 单次执行 exploit 并轮询日志的脚本，`deploy_ksu3.ps1` 调用它。只检查模块是否加载，不运行 `xqsu`。 |
 | `exploit/xqsu.c`、`exploit/xqsu` | 早期使用的 su 客户端，连接 exploit 进程内的 su 守护进程。模块加载后不要再使用，原因见"注意事项"。 |
-| `ksu/modsign/` | 合并模块 `kernelsu_signed_route1_route3.ko`（5,506,514 字节，SHA256 `0EEE82BB1849C01D4E40FD3A5C815627983836A7CCC4D4D71B1E12E640DA970C`，包含 SELinux COW 策略编辑、`setenforce` 控制与 fd wrapper 修复，见 [../notes/08-selinux-policy-edit.md](../notes/08-selinux-policy-edit.md)）、仅含路线 1 的验证版本 `kernelsu_signed_route1_cowfull4.ko`（5,423,506 字节，SHA256 `3851137026770C975911DBE67B595D36045C6009C617B17C060D98CF62975885`）、基础模块 `kernelsu_signed.ko`（5,360,850 字节，SHA256 `1EB20B15F14FB95D19C75F182E2506CDC0D230CE6950FE147135DEBF3061AD30`）、未签名的 `kernelsu.ko`，以及签名证书 `cert.der`、`cert.pem` 和签名 `ksu_sig.der`、`sig.der`；私钥 `key.pem` 不随仓库。 |
+| `ksu/modsign/` | 合并模块 `kernelsu_signed_route1_route3.ko`（5,515,698 字节，SHA256 `EA3A934547050B8313EB0446DEB08E6322101E6B2844EB7E60DF9320E3A37ECB`，包含 SELinux COW 策略编辑、`setenforce` 控制、fd wrapper 修复与 Vector 适配所需的 SELinux 规则，见 [../notes/08-selinux-policy-edit.md](../notes/08-selinux-policy-edit.md) 与 [../notes/09-vector-adaptation.md](../notes/09-vector-adaptation.md)）、仅含路线 1 的验证版本 `kernelsu_signed_route1_cowfull4.ko`（5,423,506 字节，SHA256 `3851137026770C975911DBE67B595D36045C6009C617B17C060D98CF62975885`）、基础模块 `kernelsu_signed.ko`（5,360,850 字节，SHA256 `1EB20B15F14FB95D19C75F182E2506CDC0D230CE6950FE147135DEBF3061AD30`）、未签名的 `kernelsu.ko`，以及签名证书 `cert.der`、`cert.pem` 和签名 `ksu_sig.der`、`sig.der`；私钥 `key.pem` 不随仓库。 |
 | `ksu/ksud-aarch64` | SukiSU-Nova main（`4d2be92`）构建的 ksud（uapi 7，6,455,824 字节，SHA256 `18BB7AFFB58797C7D8EA12B8CABC2CE12E7C8D108FD6B744E3E1AB236FD0E5AE`），与内核模块 35204-7 的 UAPI 匹配，设备上位于 `/data/adb/ksud`。 |
 | `ksu/scripts/` | 适配 4.14 内核时使用的调试和补丁脚本。 |
 | `ksu/tests/` | 适配过程中的测试程序：`hello.ko` 及其加载器 `keyadd`、`ksu_fdtest`、`sucheck`、`sudirect` 等。 |
 | `kernel/` | SukiSU 源码压缩包和 4.14 适配代码；内核源码 tar 不随仓库，见 [kernel/README.md](kernel/README.md)。 |
+| `vector/` | Vector 适配产物：源码补丁、模块 zip、管理器和测试模块，见 [vector/README.md](vector/README.md) 与 [../notes/09-vector-adaptation.md](../notes/09-vector-adaptation.md)。 |
 | `manager/manager_base.apk` | SukiSU-Nova 官方 v3.0.0（35000-6）管理器 APK 的备份；它自带的 `ksud` 是 uapi 6，与本内核（35204-7）不匹配。 |
 | `manager/SukiSU_Nova_v3.0.0_35199-release.apk` | JITBreak 特供版管理器（v3.0.0 / 35199，JITBreak 签名，内置 uapi 7 的 `ksud`），与本内核匹配，是默认推荐安装的管理器。 |
 | `state/allowlist.bin` | 设备上 `/data/adb/ksu/.allowlist` 的备份，其中包含 `com.android.shell`。 |
@@ -50,7 +51,7 @@ adb shell 'su -c id'
 
 ## 注意事项
 
-- **基础模块刷入后模块功能不可用；合并模块可用。** 基础 `kernelsu_signed.ko` 的 `su` 域为 `u:r:shell:s0`，SELinux 拒绝 `ctl.start`、`ctl.stop`，模块启用流程无法完成。改用 `kernelsu_signed_route1_route3.ko`（同一 exploit 加载）后 `su` 域为 `u:r:ksu:s0`，`ctl.start/ctl.stop` 可用，软重启（`ksud soft-reboot`）可完成，Zygisk Next 注入正常，交互式 `su` 和 `setenforce 0/1` 均正常工作；LSPosed 因 Maple runtime 兼容性不可用（与 SELinux/root 无关），见 [../notes/08-selinux-policy-edit.md](../notes/08-selinux-policy-edit.md)。
+- **基础模块刷入后模块功能不可用；合并模块可用。** 基础 `kernelsu_signed.ko` 的 `su` 域为 `u:r:shell:s0`，SELinux 拒绝 `ctl.start`、`ctl.stop`，模块启用流程无法完成。改用 `kernelsu_signed_route1_route3.ko`（同一 exploit 加载）后 `su` 域为 `u:r:ksu:s0`，`ctl.start/ctl.stop` 可用，软重启（`ksud soft-reboot`）可完成，Zygisk Next 注入正常，交互式 `su` 和 `setenforce 0/1` 均正常工作；LSPosed 因 Maple runtime 兼容性不可用（与 SELinux/root 无关），见 [../notes/08-selinux-policy-edit.md](../notes/08-selinux-policy-edit.md)。Vector 的 app 进程注入已经可用，system_server 仍然不注入，见 [../notes/09-vector-adaptation.md](../notes/09-vector-adaptation.md)。
 - **不要运行 `xqsu`，不要结束 `xqroot` 进程。** `xqsu` 是旧客户端，日常使用模块的 `su`；`cl_root` 在进入 su daemon 前会清零窗口 PTE，但 `xqroot` 的 GPU 上下文仍有悬空映射，结束它仍可能导致异常。
 - **`/data/adb/ksud` 必须存在。** 内核的 sucompat 只有在该文件存在时，才把对 `/system/bin/su` 的执行重定向到 ksud；文件缺失时管理器显示"获取 Root 失败"。
 - 管理器如果在模块加载前已启动，界面不会显示"越狱模式"；强制停止并重新打开 `com.sukisu.nova` 即可刷新状态。
