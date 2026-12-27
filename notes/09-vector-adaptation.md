@@ -29,7 +29,7 @@ daemon 新增 `daemon/src/main/kotlin/org/matrix/vector/daemon/ipc/AppBridgeServ
 - `allow appdomain default_android_service service_manager find`，让普通 app 域也能查找 `vector_app`。`system_app` 和 `shell` 在基础策略里本来就有这个权限，`untrusted_app`、`platform_app` 和 `priv_app` 需要这条规则。
 - Vector `sepolicy.rule` 中的其余规则：`dex2oat` 对 `dex2oat_exec` 和 `system_linker_exec` 的 `execute_no_trans`；`dex2oat`、`installd`、`isolated_app`、`shell` 对 `xposed_file` 的访问；`shell` 对 `shell` 目录的写权限；`dex2oat` 对 `unlabeled` 和 `tmpfs` 的访问；`zygote` 到 `dex2oat` 的 Unix socket；所有 domain 对 `xposed_data` 的访问；以及 `system_server` 对 `default_android_service` 的查找。
 
-合并模块因此重新构建并签名，当前文件是 `root/ksu/modsign/kernelsu_signed_route1_route3.ko`（5,515,698 字节，SHA256 `EA3A934547050B8313EB0446DEB08E6322101E6B2844EB7E60DF9320E3A37ECB`）。未签名的 `root/ksu/modsign/kernelsu.ko` 和 `sig.der` 也已更新为同一版本。
+完整模块因此重新构建并签名，当前文件是 `root/ksu/modsign/kernelsu_signed_selinux.ko`（5,515,698 字节，SHA256 `EA3A934547050B8313EB0446DEB08E6322101E6B2844EB7E60DF9320E3A37ECB`）。只包含策略编辑、不包含 `setenforce` 控制的模块是 `root/ksu/modsign/kernelsu_signed_selinux_policy.ko`（5,443,354 字节，SHA256 `0F65D059905C9A34EB45C0F6F5CFF7D17A1E2C6F27004FC0621BB4AEC48158B5`）。未签名的 `root/ksu/modsign/kernelsu_selinux.ko` 和 `kernelsu_selinux.sig.der` 也已更新为同一版本。
 
 ### 管理器 UI 的包列表回退
 

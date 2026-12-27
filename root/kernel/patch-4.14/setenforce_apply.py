@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Apply route 3 (setenforce interface seizure) to a 4.14 SukiSU module tree.
+"""Apply the setenforce interface seizure to a 4.14 SukiSU module tree.
 
-Usage: route3_apply.py <module_tree>
+Usage: setenforce_apply.py <module_tree>
 
 Copies enforce_hijack.c/h into feature/ and wires them into Kbuild and
-core/init.c.  The route 1 files (sepolicy_cow414.c -> selinux/sepolicy.c,
-rules414.c -> selinux/rules.c) must already be in place; route3 calls
-ksu_control_permissive() from rules414.c.
+core/init.c.  The SELinux policy editing files (sepolicy_cow414.c ->
+selinux/sepolicy.c, rules414.c -> selinux/rules.c) must already be in
+place; the setenforce control calls ksu_control_permissive() from
+rules414.c.
 """
 import os
 import shutil

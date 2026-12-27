@@ -76,8 +76,9 @@
 | ksud | `root/ksu/ksud-aarch64` |
 | 管理器安装包与截图 | `root/manager/`、`root/screenshots/` |
 | 4.14 适配代码 | `root/kernel/patch-4.14/` |
-| route1 签名模块（COW 策略编辑 + `u:r:ksu:s0`） | `root/ksu/modsign/kernelsu_signed_route1_cowfull4.ko`（源码：`root/kernel/patch-4.14/sepolicy_cow414.c`、`rules414.c`、`shims414.c.fixed`） |
-| route1+route3 合并模块（可发布） | `root/ksu/modsign/kernelsu_signed_route1_route3.ko`（5,515,698 字节，SHA256 `EA3A934547050B8313EB0446DEB08E6322101E6B2844EB7E60DF9320E3A37ECB`，含 Vector 适配规则；源码：`root/kernel/patch-4.14/` 的 `sepolicy_cow414.c`、`rules414.c`、`enforce_hijack.c/h`、`route3_apply.py`、`shims414.c.fixed`、`file_wrapper_414.patch`） |
+| 基础模块（无 SELinux 扩展） | `root/ksu/modsign/kernelsu_signed.ko`（5,360,850 字节，SHA256 `1EB20B15F14FB95D19C75F182E2506CDC0D230CE6950FE147135DEBF3061AD30`） |
+| SELinux 策略编辑模块（不含 `setenforce` 控制） | `root/ksu/modsign/kernelsu_signed_selinux_policy.ko`（5,443,354 字节，SHA256 `0F65D059905C9A34EB45C0F6F5CFF7D17A1E2C6F27004FC0621BB4AEC48158B5`；源码：`root/kernel/patch-4.14/` 的 `sepolicy_cow414.c`、`rules414.c`、`shims414.c.fixed`、`file_wrapper_414.patch`，不包含 `enforce_hijack.c/h`） |
+| 完整模块（默认） | `root/ksu/modsign/kernelsu_signed_selinux.ko`（5,515,698 字节，SHA256 `EA3A934547050B8313EB0446DEB08E6322101E6B2844EB7E60DF9320E3A37ECB`，含 Vector 适配规则；源码：`root/kernel/patch-4.14/` 的 `sepolicy_cow414.c`、`rules414.c`、`enforce_hijack.c/h`、`setenforce_apply.py`、`shims414.c.fixed`、`file_wrapper_414.patch`） |
 | SELinux 策略编辑与 setenforce 控制笔记 | `notes/08-selinux-policy-edit.md`（原始记录见 `notes/appendix/2026-12-26-to-27-route1-selinux-work-log.md`） |
 | Vector 适配补丁、模块与管理器 | `root/vector/`，说明见 `notes/09-vector-adaptation.md` |
 | 内核源码压缩包 | 不随仓库；百度网盘 Huawei-ROM（链接见 [04-bootloader-unlock.md](04-bootloader-unlock.md) 的"降级包存档"） |

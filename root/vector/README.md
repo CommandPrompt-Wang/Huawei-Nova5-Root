@@ -12,7 +12,7 @@
 
 ## 安装
 
-设备上需要已经有可用的临时 root 和 Zygisk Next（本次使用 `1.5.3-880-22a1bf5-release`，模块 id `zygisksu`）。先加载合并内核模块 `kernelsu_signed_route1_route3.ko`，然后依次执行：
+设备上需要已经有可用的临时 root 和 Zygisk Next（本次使用 `1.5.3-880-22a1bf5-release`，模块 id `zygisksu`）。先加载完整模块 `kernelsu_signed_selinux.ko`，然后依次执行：
 
 ```powershell
 # 安装 Vector 模块

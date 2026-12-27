@@ -71,7 +71,7 @@ HarmonyOS 2.0.291 的 4.14 内核把 SELinux 策略数据放在 HKIP 的 prmem �
 - `root/kernel/patch-4.14/enforce_hijack.c` 与 `enforce_hijack.h`：挂钩 `read` 和 `write`，处理 `setenforce`、`getenforce` 与 `/sys/fs/selinux/enforce` 的读写。写入合法值 0 或 1 后，调用 `ksu_control_permissive(val == 0)`。
 - `rules414.c` 中的 `ksu_control_permissive(bool permissive)`：在 `policy_rwlock` 写锁保护下调用 `ksu_apply_permissive_toggle()`，随后刷新 AVC 缓存。
 - `sepolicy_cow414.c` 中的 `ksu_apply_permissive_toggle()`：切换到 permissive 时，先对当前 `permissive_map` 做一次快照（把节点链复制到 kmalloc 内存），然后构造一个覆盖全部类型的 `permissive_map`（每 384 个类型一个 ebitmap 节点，节点内所有位都置 1）；恢复时再把快照复制回 `permissive_map`。快照只在第一次 `setenforce 0` 时建立，因此重复执行 `setenforce 0` 不会覆盖它，`setenforce 1` 恢复的是进入 permissive 之前的状态，也就是路线 1 原有的五个 permissive 域。
-- 将路线 3 接入模块树的工作由 `root/kernel/patch-4.14/route3_apply.py` 完成：它把 `enforce_hijack.c/h` 复制到 `feature/`，在 `Kbuild` 中加入 `feature/enforce_hijack.o`，并在 `core/init.c` 中加入头文件、初始化和退出调用。路线 1 的文件（`sepolicy_cow414.c` 对应 `selinux/sepolicy.c`，`rules414.c` 对应 `selinux/rules.c`）需要事先放好。
+- 将路线 3 接入模块树的工作由 `root/kernel/patch-4.14/setenforce_apply.py` 完成：它把 `enforce_hijack.c/h` 复制到 `feature/`，在 `Kbuild` 中加入 `feature/enforce_hijack.o`，并在 `core/init.c` 中加入头文件、初始化和退出调用。路线 1 的文件（`sepolicy_cow414.c` 对应 `selinux/sepolicy.c`，`rules414.c` 对应 `selinux/rules.c`）需要事先放好。
 
 ### 验证结果
 
@@ -87,21 +87,21 @@ HarmonyOS 2.0.291 的 4.14 内核把 SELinux 策略数据放在 HKIP 的 prmem �
 
 ## 交互式 su 的 fd wrapper 修复
 
-在合并模块的验证过程中发现，不带参数的交互式 `su` 会在打印提示符后立即退出，而 `su -c 'id'` 以及 `su -W`（禁用 fd wrapper）都能正常工作。在 pty 下复现后确认：`su` 的交互式 shell 从标准输入读取时返回 `EBADF`（`read: Bad file descriptor`），因此 shell 读到错误后退出；而 `su -W` 不经过 wrapper，读取正常。
+在完整模块的验证过程中发现，不带参数的交互式 `su` 会在打印提示符后立即退出，而 `su -c 'id'` 以及 `su -W`（禁用 fd wrapper）都能正常工作。在 pty 下复现后确认：`su` 的交互式 shell 从标准输入读取时返回 `EBADF`（`read: Bad file descriptor`），因此 shell 读到错误后退出；而 `su -W` 不经过 wrapper，读取正常。
 
 原因是 SukiSU 的文件描述符 wrapper 在 4.14 兼容路径上的参数不匹配。Huawei 的 4.14 内核修改了 `alloc_file_pseudo()` 的第四个参数，它接收的是 `fmode_t` 而不是 `O_*` 标志（同内核的 `drivers/dma-buf/dma-buf.c` 就是按 `OPEN_FMODE(flags)` 传参的）；而 SukiSU 的 `ksu_anon_inode_create_getfile_compat()` 仍然传入 `flags & (O_ACCMODE | O_NONBLOCK)`。结果对于以 `O_RDWR` 打开的终端，wrapper 的 `f_mode` 被算成了 `FMODE_WRITE`（2），并且 `f_flags` 没有被设置。`ksud` 的 `wrap_tty()` 会把 0、1、2 号 fd 替换成这个 wrapper，于是交互式 shell 的标准输入变成只写文件描述符，读取失败并退出；`su -c 'id'` 只需要写输出，因此不受影响。
 
 修复位于 `infra/file_wrapper.c`，补丁文件为 `root/kernel/patch-4.14/file_wrapper_414.patch`：向 `alloc_file_pseudo()` 传入 `OPEN_FMODE(flags)`，并在创建文件后把 `f_flags` 设置为 `flags & (O_ACCMODE | O_NONBLOCK)`，与 `dma-buf.c` 的写法保持一致。修复后，在 pty 下运行交互式 `su` 可以正常进入 root shell、执行命令并退出；`/proc/self/fd/0` 的权限为 `lrwx`，fdinfo 中的 flags 为 `02`（`O_RDWR`），`su -c 'cat'` 也能正确读取标准输入。
 
-## 合并后的模块
+## 完整模块与策略编辑模块
 
-可发布版本是 `root/ksu/modsign/kernelsu_signed_route1_route3.ko`（5,515,698 字节，SHA256 `EA3A934547050B8313EB0446DEB08E6322101E6B2844EB7E60DF9320E3A37ECB`），它同时包含路线 1、路线 3、上述 fd wrapper 修复，以及 Vector 适配所需的 SELinux 规则（`xposed_file`、`xposed_data` 两个类型、`appdomain` 对 `default_android_service` 的 `find` 权限，以及 Vector `sepolicy.rule` 的其余规则，见 [09-vector-adaptation.md](09-vector-adaptation.md)）。只包含路线 1 的验证版本仍保留为 `root/ksu/modsign/kernelsu_signed_route1_cowfull4.ko`（5,423,506 字节，SHA256 `3851137026770C975911DBE67B595D36045C6009C617B17C060D98CF62975885`）。
+完整模块是 `root/ksu/modsign/kernelsu_signed_selinux.ko`（5,515,698 字节，SHA256 `EA3A934547050B8313EB0446DEB08E6322101E6B2844EB7E60DF9320E3A37ECB`），它同时包含路线 1、路线 3、上述 fd wrapper 修复，以及 Vector 适配所需的 SELinux 规则（`xposed_file`、`xposed_data` 两个类型、`appdomain` 对 `default_android_service` 的 `find` 权限，以及 Vector `sepolicy.rule` 的其余规则，见 [09-vector-adaptation.md](09-vector-adaptation.md)）。策略编辑模块是 `root/ksu/modsign/kernelsu_signed_selinux_policy.ko`（5,443,354 字节，SHA256 `0F65D059905C9A34EB45C0F6F5CFF7D17A1E2C6F27004FC0621BB4AEC48158B5`），它包含路线 1、fd wrapper 修复和 Vector 规则，不包含 `enforce_hijack.c/h`，因此 `setenforce` 不会切换整份策略。基础模块 `kernelsu_signed.ko` 仍然保留。
 
-两者与基础 `kernelsu_signed.ko` 的差别如下：
+三个模块与基础 `kernelsu_signed.ko` 的差别如下：
 
 - 基础模块：`sepolicy_stub414.c`、`rules_stub414.c` 为占位实现，`su` 域为 `u:r:shell:s0`，模块启用所需的 `ctl.start`、`ctl.stop` 被 SELinux 拒绝。
-- 路线 1 模块：增加 `sepolicy_cow414.c` 并替换 `rules414.c`，创建 `u:r:ksu:s0` 域，应用 Zygisk Next 与 LSPosed 的规则。
-- 合并模块：在路线 1 的基础上再增加 `enforce_hijack.c/h`，使 `setenforce` 能够切换整份策略的 permissive 状态，并包含 `infra/file_wrapper.c` 的 4.14 参数修复，使交互式 `su` 可以正常工作；`rules414.c` 同时包含 Vector 适配所需的规则。
+- 策略编辑模块：增加 `sepolicy_cow414.c` 并替换 `rules414.c`，创建 `u:r:ksu:s0` 域，应用 Zygisk Next、LSPosed 与 Vector 的规则，并包含 `file_wrapper_414.patch` 修复；不包含 `enforce_hijack.c/h`，因此 `setenforce` 不会切换整份策略。
+- 完整模块：在策略编辑模块的基础上再增加 `enforce_hijack.c/h`，使 `setenforce` 能够切换整份策略的 permissive 状态。
 
 设备上的管理器已更新为 JITBreak 特供版 `SukiSU_Nova_v3.0.0_35199-release.apk`（versionCode 35199，versionName v3.0.0，SHA256 `A0DBC293B0DDFD58DBD045EA4942D8F2F977D1BF14B44E12CB37AA5EF535C82F`），其内置的 `ksud` 为 uapi 7，与本机内核模块（内核侧 35204，UAPI 7）匹配。
 
@@ -119,7 +119,7 @@ HarmonyOS 2.0.291 的 4.14 内核把 SELinux 策略数据放在 HKIP 的 prmem �
 
 1. 用 `sepolicy_cow414.c` 替换模块树的 `selinux/sepolicy.c`，用 `rules414.c` 替换 `selinux/rules.c`；
 2. 用 `shims414.c.fixed` 替换 `shims414.c`；
-3. 运行 `route3_apply.py <模块树>`，把 `enforce_hijack.c/h` 复制到 `feature/` 并接入 `Kbuild` 与 `core/init.c`；
+3. 运行 `setenforce_apply.py <模块树>`，把 `enforce_hijack.c/h` 复制到 `feature/` 并接入 `Kbuild` 与 `core/init.c`（完整模块需要这一步；只构建策略编辑模块时跳过）；
 4. 应用 `file_wrapper_414.patch` 到模块树的 `infra/file_wrapper.c`（Huawei 4.14 的 `alloc_file_pseudo()` 参数修复）。
 
 签名流程与 [06-kernelsu-late-load.md](06-kernelsu-late-load.md) 相同：使用 `openssl cms -sign -binary -noattr` 生成 DER 签名，然后按 `模块 || 签名 || 12 字节 module_signature || "~Module signature appended~\n"` 的顺序拼接。

@@ -3,7 +3,7 @@
 本目录保存两类内容：
 
 1. **文章类参考资料离线存档**（`html/`、`md/`、`images/`）——研究笔记中引用的文章的离线副本，以免原页面被删除或修改后无法查证。归档日期：2026-12-26。
-2. **本机实验产物源码**（`zygprobe/`、`route1-rules-history/`）——研究过程中已完成使命或已搁置的实验源码，不参与构建，保留可查证。归档日期：2026-12-27。路线 3（`setenforce` 接口夺取）在验证后被并入路线 1 的模块，源码已经移至 `root/kernel/patch-4.14/`（`enforce_hijack.c/h` 与 `route3_apply.py`），不再保存在本目录。
+2. **本机实验产物源码**（`zygprobe/`、`route1-rules-history/`）——研究过程中已完成使命或已搁置的实验源码，不参与构建，保留可查证。归档日期：2026-12-27。路线 3（`setenforce` 接口夺取）在验证后被并入路线 1 的模块，源码已经移至 `root/kernel/patch-4.14/`（`enforce_hijack.c/h` 与 `setenforce_apply.py`），不再保存在本目录。
 
 ## 文章类参考资料
 

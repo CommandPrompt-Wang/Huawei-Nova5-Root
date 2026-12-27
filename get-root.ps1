@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   SEA-AL00 (nova 5 / Kirin 810 / HarmonyOS 2.0.291) quick temporary root.
-  CVE-2023-6241 + late-load SukiSU-Nova (kernelsu_signed_route1_route3.ko
+  CVE-2023-6241 + late-load SukiSU-Nova (kernelsu_signed_selinux.ko
   by default, allow_shell=1).
 
 .DESCRIPTION
@@ -20,7 +20,7 @@
 param(
     [string]$Adb = 'E:\AndroidStudio\platform-tools\adb.exe',
     [string]$Serial = '<device-serial>',
-    [string]$Module = 'root\ksu\modsign\kernelsu_signed_route1_route3.ko',
+    [string]$Module = 'root\ksu\modsign\kernelsu_signed_selinux.ko',
     [int]$Attempts = 6,
     [int]$PollSeconds = 5,
     [int]$AttemptSeconds = 180
