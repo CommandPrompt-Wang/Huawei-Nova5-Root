@@ -1,7 +1,7 @@
 From f4069baa92d797e059549e6179b39e54a09cbd0d Mon Sep 17 00:00:00 2001
 From: CommandPrompt-Wang <185619523@qq.com>
 Date: Sun, 27 Dec 2026 16:47:02 +0800
-Subject: [PATCH 1/2] Adapt Vector to HarmonyOS Maple devices (app-scope only)
+Subject: [PATCH 1/3] Adapt Vector to HarmonyOS Maple devices (app-scope only)
 
 - skip system_server injection: Maple's InMemoryDexClassLoader returns a
   null cookie for the framework dex, breaking system_server
@@ -356,7 +356,7 @@ index 001e85c..819f5bf 100644
 From 65400bccebcdf2a5eb7e6b01d50ef12486a5ef37 Mon Sep 17 00:00:00 2001
 From: CommandPrompt-Wang <185619523@qq.com>
 Date: Sun, 27 Dec 2026 17:30:24 +0800
-Subject: [PATCH 2/2] Fix manager package-list Binder replies on fragmented
+Subject: [PATCH 2/3] Fix manager package-list Binder replies on fragmented
  buffers
 
 - vendor RikkaX ParcelableListSlice (MIT) with MAX_IPC_SIZE 32 KiB; a
@@ -753,6 +753,99 @@ index 0000000..2dc0401
 +        }
 +    };
 +}
+-- 
+2.54.0.windows.1
+
+
+From 9540d1912d5a2991a20c3454671c27e79ed3faf7 Mon Sep 17 00:00:00 2001
+From: CommandPrompt-Wang <185619523@qq.com>
+Date: Sun, 27 Dec 2026 17:48:22 +0800
+Subject: [PATCH 3/3] Serialise the daemon's package queries to system_server
+
+One Huawei system package can produce a 500 KiB+ PackageInfo with all
+components, and the daemon's Binder buffer is 1 MiB. Concurrent package
+list queries and per-package component checks overlapped a 559 KiB
+reply with a 132 KiB one, and the smaller reply failed with -ENOSPC in
+the daemon's Binder buffer. Hold one lock around the actual binder
+calls; the surrounding filters may still run in parallel.
+---
+ .../vector/daemon/system/SystemExtensions.kt  | 48 +++++++++++++------
+ 1 file changed, 33 insertions(+), 15 deletions(-)
+
+diff --git a/daemon/src/main/kotlin/org/matrix/vector/daemon/system/SystemExtensions.kt b/daemon/src/main/kotlin/org/matrix/vector/daemon/system/SystemExtensions.kt
+index 65020bd..83df7a6 100644
+--- a/daemon/src/main/kotlin/org/matrix/vector/daemon/system/SystemExtensions.kt
++++ b/daemon/src/main/kotlin/org/matrix/vector/daemon/system/SystemExtensions.kt
+@@ -21,6 +21,18 @@ import org.matrix.vector.daemon.utils.getRealUsers
+ private const val TAG = "VectorSystem"
+ const val PER_USER_RANGE = 100000
+ 
++/**
++ * Serialises package queries from the daemon to system_server.
++ *
++ * A single Huawei system package can produce a 500 KiB+ PackageInfo (all components) and the
++ * daemon's Binder buffer is 1 MiB. Running the per-package component checks and the package-list
++ * queries concurrently let a 559 KiB reply and a 132 KiB reply overlap, and the second failed
++ * with -ENOSPC in the daemon's Binder buffer. Holding this lock only around the actual binder
++ * calls keeps at most one large package reply in flight; the surrounding filters may still run
++ * in parallel and simply wait for the lock.
++ */
++private val packageQueryLock = Any()
++
+ /**
+  * The first uid handed to an installed app, as `android.os.Process.FIRST_APPLICATION_UID`.
+  *
+@@ -42,13 +54,14 @@ private fun IPackageManager.getPackageInfoCompatThrows(
+     packageName: String,
+     flags: Int,
+     userId: Int
+-): PackageInfo? {
+-  return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-    getPackageInfo(packageName, flags.toLong(), userId)
+-  } else {
+-    getPackageInfo(packageName, flags, userId)
+-  }
+-}
++): PackageInfo? =
++    synchronized(packageQueryLock) {
++      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++        getPackageInfo(packageName, flags.toLong(), userId)
++      } else {
++        getPackageInfo(packageName, flags, userId)
++      }
++    }
+ 
+ fun IPackageManager.getPackageInfoCompat(
+     packageName: String,
+@@ -206,15 +219,20 @@ private val getInstalledPackagesMethod: Method? by lazy {
+ private fun IPackageManager.getInstalledPackagesReflect(
+     flags: Any,
+     userId: Int
+-): List<PackageInfo>? {
+-  val method = getInstalledPackagesMethod ?: return null
+-  return runCatching {
+-        val result = method.invoke(this, flags, userId)
+-        @Suppress("UNCHECKED_CAST") (result as? ParceledListSlice<PackageInfo>)?.list
++): List<PackageInfo>? =
++    synchronized(packageQueryLock) {
++      val method = getInstalledPackagesMethod
++      if (method == null) {
++        null
++      } else {
++        runCatching {
++              val result = method.invoke(this, flags, userId)
++              @Suppress("UNCHECKED_CAST") (result as? ParceledListSlice<PackageInfo>)?.list
++            }
++            .onFailure { Log.e(TAG, "Reflection call failed", it.cause ?: it) }
++            .getOrNull()
+       }
+-      .onFailure { Log.e(TAG, "Reflection call failed", it.cause ?: it) }
+-      .getOrNull()
+-}
++    }
+ 
+ fun IPackageManager.getInstalledPackagesFromAllUsers(
+     flags: Int,
 -- 
 2.54.0.windows.1
 
