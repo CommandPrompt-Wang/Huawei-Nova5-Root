@@ -28,8 +28,9 @@
 
 <table>
   <tr>
-    <td align="center"><a href="images/screenshot-shell.png"><img src="images/screenshot-shell.png" height="400" alt="adb shell root"></a><br><sub>adb shell 'su -c id'</sub></td>
-    <td align="center"><a href="images/screenshot-sukisu.png"><img src="images/screenshot-sukisu.png" height="400" alt="SukiSU Nova"></a><br><sub>SukiSU-Nova 管理器</sub></td>
+    <td align="center" valign="top"><a href="images/screenshot-shell.png"><img src="images/screenshot-shell.png" width="440" alt="adb shell root"></a><br><sub>adb shell 'su -c id'</sub></td>
+    <td align="center" valign="top"><a href="images/screenshot-sukisu.png"><img src="images/screenshot-sukisu.png" height="400" alt="SukiSU Nova"></a><br><sub>SukiSU-Nova 管理器</sub></td>
+    <td align="center" valign="top"><a href="images/vector-manager-home.png"><img src="images/vector-manager-home.png" height="400" alt="Vector manager"></a><br><sub>Vector 管理器："异常"指无法注入 system_server，为预期现象</sub></td>
   </tr>
 </table>
 
