@@ -1,6 +1,6 @@
 # Vector 在本机上的适配
 
-Vector（<https://github.com/JingMatrix/Vector>）是一个兼容 Xposed 模块的应用 hook 框架。本文说明它在华为 nova 5（SEA-AL00，HarmonyOS 2.0.291，Android 10）上的适配方案与验证结果：app 进程中的 Xposed 模块可以正常加载并 hook，system_server 保持原样。适配以源码补丁的形式保存在 `root/vector/vector-harmonyos.patch`，构建产物与测试模块在 `root/vector/`。
+Vector（<https://github.com/JingMatrix/Vector>）是一个兼容 Xposed 模块的应用 hook 框架。本文说明它在华为 nova 5（SEA-AL00，HarmonyOS 2.0.291，Android 10）上的适配方案与验证结果：app 进程中的 Xposed 模块可以正常加载并 hook，system_server 保持原样。适配已作为 fork 仓库公开：<https://github.com/CommandPrompt-Wang/Vector>（`harmonyos` 分支），release 与可下载产物在 <https://github.com/CommandPrompt-Wang/Vector/releases/tag/harmonyos-v1.0>；源码补丁与构建产物也保存在本仓库的 `root/vector/` 下。
 
 ## 背景
 

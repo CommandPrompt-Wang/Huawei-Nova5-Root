@@ -2,11 +2,14 @@
 
 本目录保存 Vector 在华为 nova 5（SEA-AL00，HarmonyOS 2.0.291）上的适配产物。完整的背景、改动说明、验证过程和限制见 [../../notes/09-vector-adaptation.md](../../notes/09-vector-adaptation.md)。
 
+用户直接下载：<https://github.com/CommandPrompt-Wang/Vector/releases/tag/harmonyos-v1.0>（模块 zip、管理器 APK 与源码补丁，说明见 release 页）。
+
 | 文件 | 说明 |
 |---|---|
-| `vector-harmonyos.patch` | 相对 Vector 上游 `7afa2b8` 的源码补丁，对应本地提交 `f4069ba` 和 `65400bc`（后者是 Binder 缓冲区修复），包含 app 进程注入、daemon 直连、Binder 分片修复和 Windows 构建修正 |
+| `vector-harmonyos.patch` | 相对 Vector 上游 `7afa2b8` 的源码补丁，对应 fork `harmonyos` 分支的三个提交（`f4069ba`、`65400bc`、`9540d19`），包含 app 进程注入、daemon 直连、Binder 分片与包查询串行化修复 |
 | `Vector-vcanary-3120-1-Release.zip` | 用该补丁构建的模块 zip，包含 `zygisk_vector` 模块、daemon、管理器、框架 dex 和 32/64 位 `libzygisk.so` |
 | `manager.apk` | zip 中的管理器，调试密钥签名，安装时使用 `adb install -t` |
+| `release-note-harmonyos.md` | fork release（<https://github.com/CommandPrompt-Wang/Vector/releases/tag/harmonyos-v1.0>）使用的双语发布说明 |
 | `vectortest/` | 用于验证的最小 legacy Xposed 模块源码和构建好的 APK |
 | `LICENSE` | Vector 的 GPL-3.0 许可证 |
 
