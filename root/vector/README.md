@@ -12,7 +12,7 @@
 
 ## 安装
 
-设备上需要已经有可用的临时 root 和 Zygisk Next（本次使用 `1.5.3-880-22a1bf5-release`，模块 id `zygisksu`）。先加载完整模块 `kernelsu_signed_selinux.ko`，然后依次执行：
+设备上需要已经有可用的临时 root 和 Zygisk Next（模块 id `zygisksu`；验证使用 `1.5.3-880-22a1bf5-release`）。先加载完整模块 `kernelsu_signed_selinux.ko`，然后依次执行：
 
 ```powershell
 # 安装 Vector 模块
@@ -45,7 +45,7 @@ git submodule update --init --recursive
 git am /path/to/vector-harmonyos.patch
 ```
 
-构建需要 JDK 21、Android SDK（compileSdk 37.2）、NDK 30.0.16248370、CMake 3.28 以上（本次使用 3.31.6）和 Ninja 1.11 以上（本次使用 1.12.1）。源码路径必须是纯 ASCII，否则 Android Gradle Plugin 会拒绝构建。在 Windows 上把 CMake 的 `bin` 目录和 Ninja 所在目录放到 `PATH` 前面，设置 `JAVA_HOME` 和 `ANDROID_HOME` 后执行：
+构建需要 JDK 21、Android SDK（compileSdk 37.2）、NDK 30.0.16248370、CMake 3.28 以上（验证使用 3.31.6）和 Ninja 1.11 以上（验证使用 1.12.1）。源码路径必须是纯 ASCII，否则 Android Gradle Plugin 会拒绝构建。在 Windows 上把 CMake 的 `bin` 目录和 Ninja 所在目录放到 `PATH` 前面，设置 `JAVA_HOME` 和 `ANDROID_HOME` 后执行：
 
 ```powershell
 .\gradlew.bat zipAll --console=plain
