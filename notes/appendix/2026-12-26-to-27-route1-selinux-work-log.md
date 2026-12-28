@@ -273,3 +273,11 @@
 - 当前产物：`kernelsu_signed_route1_perm2.ko`（5,372,690 字节）。
 - 设备当前运行该模块（shell/system_server/zygote/installd permissive）。
 - 日志：模块 ksu_log 在 `/data/local/tmp/ksu_dbg_work.log`（`R1 ` 开头）。
+
+## 2026-12-27 03:44–04:19：persist.mygote.* 实验后数据恢复模式 → bootloop → recovery 恢复
+
+- 目标：通过关闭 mygote（`persist.mygote.ss.disable=1`）和 `persist.mygote.disable=1` 让 system_server 不再使用 Maple，以便 Xposed/LSPosed 注入系统框架。
+- 操作：设置上述两个持久属性后做软重启。
+- 结果与恢复顺序：软重启后进入**数据恢复模式**；在数据恢复模式里选择**关机**，随后陷入 **bootloop**；按键进入 **recovery**，经过多次**工厂级重置**并**清理 cache**，系统才恢复。这两个属性存放在 `/data/property/persistent_properties`，恢复出厂会把它们清掉。
+- 恢复后确认 `mygote`/`zygote` 序列正常、`persist.mygote.ss.disable` 与 `persist.mygote.disable` 为空、`ro.maple.ss.only=1`。
+- 结论：改动 `persist.mygote.*` 后设备没有进入过正常系统，system_server 的运行时到底有没有切换**无法观察**——既不能断言“不会切”，也不能把这条当作可用的切换方案。以后不要动 `persist.mygote.*`、mygote 或 ramdisk 配置。

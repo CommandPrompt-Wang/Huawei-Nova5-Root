@@ -130,3 +130,4 @@ HarmonyOS 2.0.291 的 4.14 内核把 SELinux 策略数据放在 HKIP 的 prmem �
 - 模块加载之后不要把 policydb 的指针回滚到旧值。被替换的桶链与原链共享部分节点，回滚会造成双重释放。
 - 快照机制假定 `setenforce 0` 与 `setenforce 1` 成对使用。如果只执行 `setenforce 0` 而不恢复，模块卸载后策略状态也会随模块一起消失，设备重启后自动回到内核的初始状态。
 - 模块签名私钥与基础模块相同，不随仓库保存。
+- **不要试图通过 `persist.mygote.*` 关闭 mygote / 替换 Maple**（2026-12-27）。为了让 system_server 从 Maple 切回 ART（以便 Xposed/LSPosed 注入系统框架），曾设置 `persist.mygote.ss.disable=1` 和 `persist.mygote.disable=1` 后软重启，随后设备进入**数据恢复模式**（似乎是一个单独的用户配置文件？）；在数据恢复模式里选择**关机**后陷入 **bootloop**；通过按键进入 **recovery**，经过多次**工厂级重置**并**清理 cache**，系统才恢复。由于修改属性后没有进入过正常系统或者连接上 adb，我们无法确定 system_server 是否真的切到 ART。如果有人想复现并绕过应急系统的覆盖界面，可以尝试修改这两个属性，但是要做好多次重置丢失数据的准备。
