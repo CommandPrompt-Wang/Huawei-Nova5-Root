@@ -26,7 +26,7 @@
 - **受保护分区的 `dd` 备份无法用于恢复。** bootloader 校验镜像签名，只有 `UPDATE.APP` 中与设备匹配的原始镜像能够通过校验。恢复设备应准备官方固件包，而不是依赖分区备份。
 - **不要用 root 向 `fastboot`、`vbmeta` 等分区写入非官方镜像**，写入后设备无法启动。
 - **版本回滚检查位于引导链最底层**，recovery 分区同样不允许写入更旧的镜像。
-- **熔断后的设备降级到旧版本会失去正常的 USB 功能**，包括 USB 2.0、快充、fastboot 连接和普通短接进入 COM1.0 的能力，只能依靠工程线。
+- **降级到 EMUI 9.1 在本机实测无法启动（2026-12-31）**：临时 FB 解锁 + Full OTA 直刷 9.1 ptable/完整包/工程机 VRL 对后设备黑屏、无 eRecovery/fastboot；随后通过 COM1.0 + 完整 2.0.291 包 + 原厂 VRL 对恢复。根因未定位。此前关于"熔断设备降级后 USB 2.0/快充/fastboot 失效"的说法只是推测，未得到验证（9.1 没有启动到可观察 USB 的阶段）。详见 [appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md](appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md)。
 - **较新的系统在重启或升级后会把 bootloader 锁恢复为锁定状态**，在旧系统上取得的解锁状态不能延续到新系统。
 
 ### COM1.0 加载链
@@ -35,12 +35,17 @@
 - 发送 null 之后必须接回电池，否则 xloader 会停在电池检测阶段。
 - null 完成后必须做一次物理拔插，仅重新打开串口无效；重新连接前要再次短接测试点。
 - 串口写入要分块（每次 64 字节），并且不要设置 DTR/RTS。
+- **屏幕显示 `PHONE Unlocked`（猫图 + 仓库链接）是 board fastboot 正常运行的表现**；2026-12-31 的 EMUI 9.1 失败状态下屏幕全程黑屏，但加载器实际在运行（USB 插入音、`fastboot devices` 可见、刷写 OKAY）。黑屏发生在 9.1 重分区之后，原因未查明。屏幕不亮时以电脑端的 USB 枚举与命令应答为准。
+- **上传全部 ACK / `ALL_UPLOADED` 不等于 board fastboot 已运行或 fastboot 可用。** 2026-12-31 电池松动期间多次"全部上传成功"但始终没有 `fastboot devices`；电池接牢并重新进入干净 COM1.0 后一次成功。排查顺序应优先检查电池与连接。
+- **用过其他加载工具后必须重新断电、重进 COM1.0**，否则原加载脚本会停在 xloader 数据帧（设备不在干净的 BootROM 状态）。
+- HUT（Huawei-Unlock-Tool）等现有公开方案的 Kirin 加载流程，都没有考虑熔断机上 null 之后需要物理拔插一次这一步，本机实测上传完也未见 fastboot；即使连上，HUT 也会调用 `HISI.UnlockFBLOCK()` 写 nvme `FBLOCK=1`，不要让它走到那一步。
 
 ### late-load 模块
 
 - exploit 进程 `xqroot` 的页表带有无效 PTE，不能让它 fork 或退出：不要运行 `xqsu`，不要结束该进程。
 - 向 HKIP 保护的 `.rodata` 写入前要先通过 HVC 取消保护，写完后重新注册。
 - `add_key` 和 `finit_module` 必须在 exploit 进程仍持有 `cap_effective` 的阶段完成。
+- **SukiSU 管理器显示"未安装"时先查动态管理器注册**：恢复出厂/重启后 `ksud manager list` 可能是 `enabled: false`。需要 `ksud manager add <包名> <证书 DER 字节数> <证书 SHA-256>` + `ksud manager set-enabled true`（本机管理器为 `com.sukisu.nova`，835 字节，`9c537bc759003ca6fdeabcd507caf09ec4bd0c5bdbc9faa36eb747215aa21847`）。注册只在内核内存中，重启 + 重新提权后需重做；JITBreak 应用 v0.1.4 会在提权成功后自动注册。
 
 ### SELinux 策略编辑（route1）
 

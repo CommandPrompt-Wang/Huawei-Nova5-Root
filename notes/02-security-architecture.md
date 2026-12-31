@@ -32,11 +32,11 @@ xloader、bl2、fastboot、trustfirmware、teeos 等镜像都采用海思的 sec
 
 ### eFuse 熔断
 
-设备的 `/proc/cmdline` 中 `efuse_status=0`，表示 eFuse 已熔断。熔断带来的后果有三点：BootROM 的 USB 下载模式不再对普通短接响应，必须借助带 10k 电阻的工程线才能枚举 `HUAWEI USB COM 1.0`；熔断不可逆；如果把系统降到熔断之前的版本，旧内核缺少与新 USB PHY 状态匹配的驱动，会出现 USB 2.0、快充和 fastboot 连接失效的问题。
+设备的 `/proc/cmdline` 中 `efuse_status=0`，表示 eFuse 已熔断。熔断带来的后果有三点：BootROM 的 USB 下载模式不再对普通短接响应，必须借助带 10k 电阻的工程线才能枚举 `HUAWEI USB COM 1.0`；熔断不可逆；曾推测把系统降到熔断之前的版本时，旧内核缺少与新 USB PHY 状态匹配的驱动，可能出现 USB 2.0、快充和 fastboot 连接失效——但本机 2026-12-31 的 EMUI 9.1 降级实测根本没有启动到可观察 USB 的阶段，这个推测未获验证。
 
 ### 版本回滚限制
 
-`vrl` 分区记录了允许启动的最低版本。本机的下限是 102.0.0.291，dload 强刷 EMUI 9.1.1.185、[HiSuite Proxy](https://github.com/ProfessorJTJ/HiSuite-Proxy) 和 HiSuite 官方回滚三种方式都在这一检查处被拒绝。版本检查位于引导链的最底层，recovery 分区也不允许写入更旧的镜像。`vrl` 分区的裸内容中只有 `fw_lpm3`、`reserved for dieid` 等保留字段，版本下限的具体存放位置尚未确认，可能在 `oeminfo`、`version` 或 `bootfail_info` 中。
+`vrl` 分区记录了允许启动的最低版本。本机的下限是 102.0.0.291，dload 强刷 EMUI 9.1.1.185、[HiSuite Proxy](https://github.com/ProfessorJTJ/HiSuite-Proxy) 和 HiSuite 官方回滚三种方式都在这一检查处被拒绝。版本检查位于引导链的最底层，recovery 分区也不允许写入更旧的镜像。`vrl` 分区的裸内容中只有 `fw_lpm3`、`reserved for dieid` 等保留字段，版本下限的具体存放位置尚未确认，可能在 `oeminfo`、`version` 或 `bootfail_info` 中。2026-12-31 尝试用临时 FB 解锁 + Full OTA 直刷绕开 recovery 侧检查：9.1 ptable、完整包和工程机 9.1 VRL 对均写入成功，但设备黑屏、无法启动（无 eRecovery/fastboot），随后通过 COM1.0 + 完整 2.0.291 包恢复。**降级法基本被否决**，详见 [04-bootloader-unlock.md](04-bootloader-unlock.md)。
 
 ### Bootloader 锁
 

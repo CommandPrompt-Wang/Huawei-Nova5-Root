@@ -2,7 +2,7 @@
 
 本仓库整理华为 nova 5 `SEA-AL00`（Kirin 810，HarmonyOS 2.0.291，内核 4.14.116）的临时 root 方案、COM1.0 救砖工具和研究笔记。
 
-研究的结论是：设备可以通过 CVE-2023-6241 获得临时 root，并以 late-load 方式运行 SukiSU-Nova（KernelSU）。直接解锁 bootloader 的路径（`oem unlock`、华为私钥签名、写入分区）全部不可行；但存在一条理论可行、尚未验证的组合路径——临时解锁 fastboot 后直刷 EMUI 9.1 并移植 USB 驱动补丁，见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。
+研究的结论是：设备可以通过 CVE-2023-6241 获得临时 root，并以 late-load 方式运行 SukiSU-Nova（KernelSU）。直接解锁 bootloader 的路径（`oem unlock`、华为私钥签名、写入分区）全部不可行。2026-12-31 实测了最后一条组合路径——临时解锁 fastboot 后直刷 EMUI 9.1——刷完后设备黑屏、无 eRecovery/fastboot；随后用 COM1.0 加载 board fastboot 回刷完整 2.0.291 恢复。**降级法基本被否决**，详见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。
 
 ## 目录
 
@@ -21,8 +21,9 @@
 - **临时 root 可用。** `cl_root` 利用 CVE-2023-6241 建立任意物理读写，把签名后的 `kernelsu_signed.ko` 以 `allow_shell=1` 参数装入运行中的内核。`adb shell 'su -c id'` 返回 `uid=0(root)`，进程拥有全部 capability，但 SELinux 仍处于 Enforcing 状态，域为 `u:r:shell:s0`。模块在重启后消失，需要重新运行 `get-root.ps1`。不依赖 PC/adb 的 app 版本见 [JITBreak](https://github.com/CommandPrompt-Wang/JITBreak)。
 - **管理器需要使用 JITBreak 特供版。** SukiSU-Nova 官方管理器 v3.0.0（35000-6）自带的 `ksud` 是 uapi 6，与本内核（35204-7）不匹配，官方版不能用于本内核；请使用 JITBreak 特供版管理器（fork <https://github.com/CommandPrompt-Wang/SukiSU-Nova> 的 `jitbreak` 分支，release <https://github.com/CommandPrompt-Wang/SukiSU-Nova/releases/tag/jitbreak-35199>，仓库中已备份为 `root/manager/SukiSU_Nova_v3.0.0_35199-release.apk`），安装与注册步骤见 [root/README.md](root/README.md) 和 [JITBreak README](https://github.com/CommandPrompt-Wang/JITBreak#管理器)。
 - **Xposed 框架需要完整 ko。** 基础模块的 `su` 停留在 `u:r:shell:s0` 域，模块启用流程所需的 `ctl.start`、`ctl.stop` 被 SELinux 拒绝。改用完整模块 `kernelsu_signed_selinux.ko`（合并了路线 1 与路线 3）后，`su` 域为 `u:r:ksu:s0`，`ctl.start/ctl.stop` 可用，软重启可完成，Zygisk Next 注入正常，`setenforce 0/1` 也能真正切换整份策略的 permissive 状态；交互式 `su` 可正常使用。LSPosed 因无法兼容 HarmonyOS 的 Maple runtime 而不可用。我们更换并适配了 [Vector 实现](https://github.com/CommandPrompt-Wang/Vector)，但是 system_server 目前仍然没有实现注入。**因此 Xposed 实现也是特供的**；详见 [notes/09-vector-adaptation.md](notes/09-vector-adaptation.md)。
-- **bootloader 保持锁定。** 设备的 eFuse 已熔断；`oem unlock` 已从固件中移除；USER Lock 在系统侧固定为锁定；FB Lock 的解除依赖华为私钥签名的 `slock`。`vrl` 把可启动的最低版本限制在 102.0.0.291，dload、HiSuite Proxy 和 HiSuite 官方回滚三种降级方式都被拒绝。存在一条理论可行但未验证的组合路径（临时解锁 fastboot 后直刷 EMUI 9.1，再移植 USB 驱动补丁），见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。研究中用到的 HarmonyOS 2.0.291 与 EMUI 9.1 降级包已存档到百度网盘（链接见同一文档），以防华为收紧在线降级通道。
-- **COM1.0 加载链可用。** 在测试点短接和三代工程线的配合下，可以把 xloader、uce 和 fastboot 加载到 RAM，用于测试 OEM 命令或在 fastboot 分区损坏后恢复设备。
+- **bootloader 保持锁定。** 设备的 eFuse 已熔断；`oem unlock` 已从固件中移除；USER Lock 在系统侧固定为锁定；FB Lock 的解除依赖华为私钥签名的 `slock`。`vrl` 把可启动的最低版本限制在 102.0.0.291，dload、HiSuite Proxy 和 HiSuite 官方回滚三种降级方式都被拒绝；2026-12-31 改用 COM1.0 临时 FB 解锁 + Full OTA 直刷 EMUI 9.1（ptable + 完整包 + 工程机 VRL 对），刷后黑屏、无 eRecovery/fastboot，随后回刷 2.0.291 恢复——**降级法基本被否决**，根因未定位，见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。研究中用到的 HarmonyOS 2.0.291 与 EMUI 9.1 降级包已存档到百度网盘（链接见同一文档）。
+- **COM1.0 加载链可用，但前提是物理连接可靠。** 在测试点短接和三代工程线的配合下，可以把 xloader、uce 和 fastboot 加载到 RAM，用于测试 OEM 命令或在分区损坏/降级失败后恢复设备；2026-12-31 曾用它 + 完整 2.0.291 包恢复 9.1 失败状态。电池松动时上传全部 ACK 也不会有 fastboot，详见 [notes/03-com10-rescue.md](notes/03-com10-rescue.md)。
+- **已收得一台 EMUI 9.1.1.110 工程机（log 构建），研究进行中。** 该机为工程固件（FB 解锁、`oemmode=rd`、工程 init），是旧固件引导链与锁定判定的实物参照。主要制约是容错空间小：手上没有对应的工程固件包；9.1 零售包虽含 `ENG_SYSTEM`/`ENG_VENDOR` 等工程 overlay，但其与工程状态之间的切换机制未查明，写坏后没有镜像可恢复，救砖过程本身也可能覆盖工程状态。工程机流通极少、可对照的样机与资料稀缺，研究进度缓慢，暂无新结论。背景见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。
 
 ## 截图
 

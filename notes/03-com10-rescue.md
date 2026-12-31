@@ -87,3 +87,23 @@ tail(seq=2)
 成功写入的镜像是 `UPDATE.APP` 中 FASTBOOT 条目的原始内容（容器头加 payload），其 SHA256 为 `be818cb0618a838130480c47075418f427818db811d9a3768f1154c819231142`。
 
 这个结果说明，**对受保护分区做 `dd` 备份没有恢复价值**：备份的内容无法通过签名校验，能通过校验的只有与设备匹配的官方镜像。需要恢复时应准备对应版本的官方固件包并从中提取镜像。
+
+## 救砖实例二：EMUI 9.1 直刷失败后的恢复（2026-12-31）
+
+2026-12-31 先以同一套加载链与 2.0.291 完整包做同版本全量预演，确认恢复通道可用；随后通过 COM1.0 的临时 FB 解锁，用 Full OTA 方式直刷 EMUI 9.1（9.1 ptable、Base/Cust/Preload 共 44 条；9.1 包不含 `vrl`，另写了工程机 9.1 的 `vrl` / `vrl_backup` 对）。刷完后设备**黑屏，无 eRecovery，无 fastboot 枚举**，按键无反应——降级失败。
+
+恢复过程：
+
+1. 重新进入 COM1.0 并加载 board fastboot。期间多次出现"上传全部 ACK、`ALL_UPLOADED`，但 `fastboot devices` 始终为空"；当时电池连接松动。**电池接牢、重新进入干净 COM1.0** 后重跑加载脚本，`ALL_UPLOADED` 后换普通 USB 线，`fastboot devices` 立即出现设备（`FB LockState: UNLOCKED`、`USER LockState: LOCKED`、`oem ktoolver` → `Kirin-Tool verify OK`）。
+2. `fullota_flash.py --flash` 回刷完整 2.0.291：**49 条 / 6,493,276,104 B，全部 rc=0**。
+3. `fastboot flash vrl` / `flash vrl_backup` 写回原厂 VRL 对（各 524,288 B，SHA256 `ada61b7b…cf1ff`，Writing OKAY 两次）。
+4. `fastboot reboot` → eRecovery → 清理（卡第一屏或卡 recovery 时强制重启重试，不要求一次走完）→ 正常启动。
+5. ADB 验证：`SEA-AL00 2.0.0.291(C00E230R6P3)`、Android 10、`verifiedbootstate=green`、`flash.locked=1`、`sys.boot_completed=1`。
+
+注意：
+
+其一，**本次恢复的整个刷写过程手机屏幕始终黑屏，这不符合 board fastboot 的正常表现**：按"进入 COM1.0 的步骤"第 8 步，加载成功后屏幕应显示 Kirin-Tool 的猫猫、`PHONE Unlocked` 和仓库链接。  
+本次屏幕虽然未点亮，但电脑端有 USB 插入提示音、`fastboot devices` 持续可见、刷写逐项 OKAY，说明 board fastboot 实际在运行。屏幕未点亮发生在写入 9.1 ptable 重分区之后，原因未查明（可能与重分区影响显示参数读取有关，未验证）。  
+因此，屏幕不亮时应以电脑端的 USB 枚举与命令应答判断成败，而不是屏幕。
+
+其二，失败窗口内试过 HUT（Huawei-Unlock-Tool）的另一条加载链，同样上传完成后没有 fastboot。原因之一是现有公开方案（含 HUT）都没有考虑熔断机上 null 之后需要物理拔插一次这一步，只有本仓库的脚本带；HUT 即使连上也会写 nvme `FBLOCK=1`，不要使用。全过程详见 [appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md](appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md)。

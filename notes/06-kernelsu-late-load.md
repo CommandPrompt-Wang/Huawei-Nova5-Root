@@ -47,7 +47,7 @@ SELinux 绕过必须先于 `add_key`：shell 域的 `add_key` 在绕过前会被
 
 判断成功的标志是 `/proc/modules` 中 `kernelsu` 达到 `Live`（或日志出现 `finit_module ret=0`）。模块刚加载时状态为 `Loading`，此时 `finit_module` 尚未返回、sucompat 未就绪，`su` 会报 `inaccessible or not found`。`get-root.ps1` 等待 `Live` 后再验证；若启动时模块已处于 `Loading`，则等待其变为 `Live`，不会重复调用 `finit_module`。若一次尝试未能加载模块，脚本结束该尝试并重试。
 
-模块版本为 SukiSU-Nova v3.0.1（内核侧 35204，UAPI 7）；管理器为 v3.0.0（35000-6，UAPI 6）。管理器首页的"需要更新管理器"提示源于管理器应用版本较旧，不影响功能。
+模块版本为 SukiSU-Nova v3.0.1（内核侧 35204，UAPI 7）；管理器须用 JITBreak 特供版 v3.0.0（35199，UAPI 7，见 [../root/README.md](../root/README.md)）。官方管理器 v3.0.0（35000-6，UAPI 6）与本内核不匹配，不能用于刷写模块。
 
 ## 管理器与 su 的可用性
 

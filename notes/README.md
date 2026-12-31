@@ -8,8 +8,8 @@
 |---|---|
 | [01-overview.md](01-overview.md) | 设备信息、研究目标与最终结果、研究过程概览、阅读顺序、重要注意事项 |
 | [02-security-architecture.md](02-security-architecture.md) | 启动链与分区布局、镜像加密、eFuse、版本回滚限制、内核防护配置、HKIP 机制、无 root 时的信息泄漏与写入通道审计 |
-| [03-com10-rescue.md](03-com10-rescue.md) | COM1.0 加载链：硬件条件、进入步骤、串口协议、head-resend 漏洞、加载流程，以及 fastboot 分区写坏后的恢复实例 |
-| [04-bootloader-unlock.md](04-bootloader-unlock.md) | 锁的两层结构、尝试过的全部解锁与降级路径、锁状态的存放位置、RSA 校验分析、永久解锁不可行的原因 |
+| [03-com10-rescue.md](03-com10-rescue.md) | COM1.0 加载链：硬件条件、进入步骤、串口协议、head-resend 漏洞、加载流程，以及两次救砖实例（fastboot 分区写坏、EMUI 9.1 直刷失败） |
+| [04-bootloader-unlock.md](04-bootloader-unlock.md) | 锁的两层结构、尝试过的全部解锁与降级路径（含 2026-12-31 EMUI 9.1 直刷失败的实测）、锁状态的存放位置、RSA 校验分析、永久解锁不可行的原因 |
 | [05-kernel-exploit.md](05-kernel-exploit.md) | CVE-2023-6241 的原理、本机利用链、HKIP 的绕过方法、关键偏移、成功率与注意事项 |
 | [06-kernelsu-late-load.md](06-kernelsu-late-load.md) | SukiSU-Nova 在 4.14 上的适配、模块签名绕过、一步式加载流程、`su` 的修复、稳定性问题、当前 root 的能力边界 |
 | [07-lessons-and-references.md](07-lessons-and-references.md) | 经实测验证的经验教训、参考资料、仓库产物索引 |
@@ -25,6 +25,7 @@
 | [appendix/CVE-2023-6241-ANALYSIS-raw.md](appendix/CVE-2023-6241-ANALYSIS-raw.md) | CVE-2023-6241 的源码核对和逐轮实验记录。由大肥鱼（AI）撰写，可读性不高，保留原文未整理，仅作细节查证用。 |
 | [appendix/2026-12-24-to-26-work-log.md](appendix/2026-12-24-to-26-work-log.md) | COM1.0、fastboot 分区恢复、root 和 SukiSU 适配过程的工作日志 |
 | [appendix/2026-12-26-to-27-route1-selinux-work-log.md](appendix/2026-12-26-to-27-route1-selinux-work-log.md) | 路线 1 SELinux 策略编辑与 LSPosed 排查的工作日志，含 avtab 哈希、prmem 只读、CFI 三处问题的定位过程 |
+| [appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md](appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md) | EMUI 9.1 直刷失败（黑屏、无 eRecovery/fastboot）与 COM1.0 + 完整 2.0.291 回刷恢复的记录；含电池与连接干扰、HUT 流程核对、恢复后重新提权与动态管理器 |
 
 ## 参考资料存档
 
