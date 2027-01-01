@@ -99,5 +99,5 @@ su -c "/data/adb/ksud manager set-enabled true"
 | `999_OTA\fullota_flash.py` | Full OTA 刷写工具（dry-run 默认，`--flash` 才真刷） |
 | `1_Bootloader\kirin810_full4.py` | COM1.0 加载链（null → 重插 → xloader → pwn → uce → fastboot） |
 | `1_Bootloader\hut\` | HUT V33F 解包与源码（参考） |
-| `999_OTA\temp_fullota\run_20261231_193022` | Phase 3 解包/合并目录（`super_merged.img` 4,928,041,176 B） |
+| `999_OTA\temp_fullota\run_20261231_193022` | Phase 3 解包/合并目录（`super_merged.img` 4,928,041,176 B）；**2027-01-01 已清理**（17.7 GB 临时产物，可由 `fullota_flash.py` 从 Dload 包重新解出） |
 | `PLAN-911-DOWNGRADE.md`、`SEA-AL00-HANDOFF-2026-12-31.md` | 工作区的计划与交接文档（同步更新） |
