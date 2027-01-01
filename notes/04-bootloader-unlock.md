@@ -164,4 +164,15 @@ board fastboot 中的签名校验由华为的 SecAPI 完成，相关函数名包
 
 其中第 1、2、3 点是硬性限制，没有绕过办法；第 4 点对应的组合路径已被实测否决。永久解锁与降级两条方向均无继续推进的实际途径。
 
+### 810 卡在历史分界线上
+
+从 2027-01-01 的 loader 对比（详见[附录](appendix/2027-01-01-kirin-loader-unlock-analysis.md)）看，810 是麒麟解锁生态里最不利的一代——同时错过了两边的福利，又提前吃到了新加的门槛：
+
+- **没有 970 及以前的口令式解锁福利**：官方解锁码服务于 2018 年 5 月关闭，EMUI 9.1.1 起 USER Lock 固定为锁定；nvme 的 `USRKEY`/`WVLOCK` 在本机已实测无实际作用（写入后 `oem unlock` 仍 `invalid command`，启动链也不校验它）。而 970 的 fastboot 还保留着完整的 `usr_fastboot_unlock` 原厂处理器。
+- **没有 710 那样的"原厂处理器 + 社区补丁"组合**：710 能解锁是因为原厂 fastboot 保留了 `usr_fastboot_unlock`，Kirin-Tool 的 loader 再把 `isec_userlock_check` 打桩为恒通过。810 的构建里解锁处理器和全部相关字符串已被移除，连"打桩"的对象都不存在——要解锁就得找到一份含处理器的工厂/工程 fastboot，公开渠道没有。
+- **提前吃到了 990 代的加密门槛**：xloader signed+encrypted（710 仍是明文）、密钥移入 crypto engine（fuse 不再可读）、bootloader 分区正文密文。想拿明文 loader 只能把设备当 oracle（盲打 xmodem 漏洞），想改引导链又没有 990 那样的公开研究覆盖面。
+- **连 COM1.0 通道也变得更加繁琐**：970 及以前 head-resend 之外还能直传；810 要先 null + 物理拔插才能重新枚举，且通道通了也没用——fastboot 里没有解锁命令。
+
+总结：970 及以前还保留着原厂解锁处理器，990 之后形成了较充分的公开研究；而 810 两方面都缺乏——口令式解锁已失效，针对它的公开分析也少。这也是本项目实际路线暂时避开永久解锁的原因：工程机走 FBLOCK=0 直接刷 kernel，零售机走 COM1.0 + patched loader 的临时解锁，两者都不是永久解锁。
+
 尚可继续的研究方向有两个。一是反汇编 board fastboot 中 `hwdog_certify`、`huawei_certify` 和 SecAPI 的调用，检查填充、摘要和签名覆盖范围是否存在实现缺陷；二是研究安全世界本身，这需要 TEE 或 trustfirmware 的漏洞，难度远高于内核提权。两者都不在当前研究范围内。
