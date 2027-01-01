@@ -111,11 +111,11 @@ board fastboot 中可用的 OEM 命令包括 `oem ktoolver`（返回 `Kirin-Tool
 
 不过与 `fastboot` 等受签名保护的分区不同，nvme 没有已知的分区级签名校验，root 下可对其写入任意内容。2027-01-01 在工程机 9.1.1.110 上执行了该实验：先备份 nvme（SHA256 `e900fcac…db3a08`），将 `USRKEY` 写为 `SHA256("1145141919810398")`（7 个活动块各 36 字节，重算 CRC，verify 通过；FBLOCK、WVLOCK 未动），dd 写回并回读校验；`adb reboot bootloader` 后 `oem unlock 1145141919810398` **仍返回 `invalid command`**，lock-state 不变；随后系统正常启动（说明启动链不校验 USRKEY）。已 dd 还原原始 nvme。据此，9.1.1.110 上 `USRKEY`/`WVLOCK` 已无实际作用，与"970 起解锁校验改走 oeminfo 的 HWSB/RSA"一致。
 
-另一方面，810 的 board fastboot 里本来就没有解锁处理器（见上文 710/810 对比），所以即使 nvme 字段还在，也没有命令路径会用到它。9.1.1.110 与 9.1.1.185 的 bootloader 是否相同未验证。
+另一方面，810 的 board fastboot（EMUI 10.1.0，`Chipset-orlando10.1.0.(0HFD)_FASTBOOT`）里本来就没有解锁处理器（见上文 710/810 对比），所以即使 nvme 字段还在，也没有命令路径会用到它。需要注意，这份 board fastboot 的版本高于工程机的 stock fastboot（`Chipset-orlando9.1.1.(05BN)_FASTBOOT`，密文，未分析）；两者不是同一版本，9.1.1.110 与 9.1.1.185 的 bootloader 是否相同也未验证。
 
 ### oeminfo 中的状态项
 
-`oeminfo` 以 item 表的形式组织，每项有名称和值。与锁定相关的项目有 `verified-state`（索引 0x203）、`fblock`（0x206）、`userlock`（0x207）和 `check-su`（0x208），当前值全部为 0。board fastboot（EMUI 9 版本）中的 `hwdog_certify` 代码读取的是 0x208。这些是旧方案的 item，0x206 和 0x207 的值与当前实际锁定状态并不对应，说明当前 bootloader 的判定不依赖它们。
+`oeminfo` 以 item 表的形式组织，每项有名称和值。与锁定相关的项目有 `verified-state`（索引 0x203）、`fblock`（0x206）、`userlock`（0x207）和 `check-su`（0x208），当前值全部为 0。board fastboot（EMUI 10.1.0 版本）中的 `hwdog_certify` 代码读取的是 0x208。这些是旧方案的 item，0x206 和 0x207 的值与当前实际锁定状态并不对应，说明当前 bootloader 的判定不依赖它们。
 
 ### bl2 的日志
 
@@ -136,7 +136,7 @@ get_oeminfo: oeminfo read id = 88
 
 ### stock fastboot 与 board fastboot
 
-stock 固件的 `fastboot` 分区（12 MiB）是加密的 secure image，无法分析。而通过 COM1.0 加载的 board fastboot（3,044,352 字节，EMUI 9 版本）是未加密的 AArch64 程序，可以用来参考同一代硬件上 fastboot 的实现。它包含 `oem unlock`、`oem hwdog certify enc begin`、`slock`、`oem hwdog certify set`、`oem relock`、`flashing lock`、`poweronlock` 等命令字符串，以及 `huawei_fblock: PHONE_RELOCKED` 这样的回锁日志。
+stock 固件的 `fastboot` 分区（12 MiB）是加密的 secure image，无法分析。而通过 COM1.0 加载的 board fastboot（3,044,352 字节，EMUI 10.1.0，版本串 `Chipset-orlando10.1.0.(0HFD)_FASTBOOT`）是未加密的 AArch64 程序，可以用来参考同一代硬件上 fastboot 的实现。它包含 `oem unlock`、`oem hwdog certify enc begin`、`slock`、`oem hwdog certify set`、`oem relock`、`flashing lock`、`poweronlock` 等命令字符串，以及 `huawei_fblock: PHONE_RELOCKED` 这样的回锁日志；这些字符串并不表示命令可用——`oem unlock` 与 `oem hwdog certify` 的处理器在该版本中已不存在（见上文 710/810 对比）。
 
 需要注意，board fastboot 与 stock 2.0.291 的 bootloader 不是同一版本，它读取的锁定 item 和校验方式都属于旧方案，只能作为参考。
 

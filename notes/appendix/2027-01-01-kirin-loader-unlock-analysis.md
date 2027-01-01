@@ -11,6 +11,16 @@ Kirin-Tool 的 "Unlock Bootloader" 入口只对 `hisi710` / `hisi970` / `hisi980
 
 为确认 710 与 810 的差别，将 Kirin-Tool 的两份 loader 解开对比。`.ktl` 为 Kirin-Tool 自有容器（`Security/CryptoUtil.cs`：uint16 大端长度 + RSA-OAEP-SHA256 加密的 AES key + 16 字节 IV + AES-CBC/PKCS7 密文；RSA 私钥来自源码 `Constants.FBK` 中 4 层 base64 的 PEM），解开的载荷是**明文 AArch64 二进制**（原厂 secure image 的 0x80 头 + 密文正文格式已被社区解过；Kirin-Tool README 仅致谢 "kasnria001 for decrypted xloaders"，解密方法未公开）。810 的解出结果与 `1_Bootloader\loaders\fastboot.bin` 一致（3,044,352 B 加 16 字节 PKCS7 padding）；710 为 4,671,504 B，970 为 5,986,320 B。
 
+三份 fastboot 的版本串（`fastboot_version=` 后面的内容）：
+
+| loader | 版本串 | 对应系统 |
+|---|---|---|
+| 710 | `Chipset-miami9.0.1.35(00JE)_FASTBOOT` | EMUI 9.0.1 |
+| 810 | `Chipset-orlando10.1.0.(0HFD)_FASTBOOT` | **EMUI 10.1.0** |
+| 970 | `Chipset-boston8.0.1.001(028E)_FASTBOOT` | EMUI 8.0.1 |
+
+工程机 9.1.1.110 的启动参数里是 `fastboot_version=Chipset-orlando9.1.1.(05BN)_FASTBOOT`——与 810 loader 的版本（10.1.0）不同，其 fastboot 分区是密文，未分析。因此下文对 810 的分析针对的是 **EMUI 10.1.0 的 board fastboot**，不能直接套到 9.1.1.110 的 stock fastboot 上。
+
 反汇编使用 Capstone。710 与 970 的内嵌符号表（nm 风格）可按名字查函数；810 无符号表。IDA 批处理（`idat -A -S`）在本机未能执行（脚本未运行，普通 PE 亦非零退出），故采用脚本化反汇编；供 IDA 使用的 ELF 外壳见产物清单。数据指针以链接基址 `0x3C000000` 存储，减去 `0x20000000` 即装载地址：710/810 装载基址为 `0x1C000000`，970 为 `0x16800000`。
 
 ## 1. 970：有锁功能的原厂实现，没有 Kirin-Tool 痕迹
@@ -46,7 +56,7 @@ Kirin-Tool 的 "Unlock Bootloader" 入口只对 `hisi710` / `hisi970` / `hisi980
   紧接 0x1c029218 起为原函数体（正常序言，延续至 0x1c0294a4，合计 0x294）。原函数头两条指令被覆盖为"返回 0"；`usr_fastboot_unlock` 中 `cbz w0, 成功路径`，因此解锁码校验恒通过，任意 16 位码（含 Kirin-Tool 的 `UUUUUUUUUUUUUUUU`）均判定正确。原函数体内保留读取 oeminfo 0x112 项、调用 `password_PBK_SHA256_RSA_check` 的校验逻辑。
 - 710 的屏幕 banner 被改为 `FASTBOOT MODE... Kirin-Tool ... Download from:`。
 
-## 3. 810：该 fastboot 构建不含解锁处理器
+## 3. 810（EMUI 10.1.0 board fastboot）：该构建不含解锁处理器
 
 - 810 无符号表；靠字符串引用和结构对比定位。
 - `oem unlock` / `flashing unlock` 字符串在 810 里只出现在两个**权限白名单数组**（入口 0x2d3510、0x2d3718 附近）中，**没有任何 name→handler 配对项**。
@@ -75,5 +85,5 @@ Kirin-Tool 的 "Unlock Bootloader" 入口只对 `hisi710` / `hisi970` / `hisi980
 ## 6. 结论
 
 - 710 可解锁的原因是**华为原厂 fastboot 保留的 `usr_fastboot_unlock` 处理器**（含 oeminfo 写锁状态与工厂重置流程），叠加 Kirin-Tool loader 将 `isec_userlock_check` 补丁为恒通过，故任意 16 位码均可（Kirin-Tool 使用 16 个 `U`）。
-- 810 的该 fastboot 构建**不含解锁处理器**（解锁相关字符串已全部移除），`oem unlock` 因此返回 `invalid command`——并非锁状态拒绝，也不存在"改写状态位"的绕过路径。
+- 810 的 EMUI 10.1.0 board fastboot **不含解锁处理器**（解锁相关字符串已全部移除），`oem unlock` 因此返回 `invalid command`——并非锁状态拒绝，也不存在"改写状态位"的绕过路径。这与"EMUI 10 起移除 `oem unlock` 与 `oeminfo_lock_stat_write`"的公开说法一致。
 - 解锁 810 需要一份仍含 `usr_fastboot_unlock` 且能通过芯片验签加载的 fastboot（工厂/工程版本），公开渠道暂无；`.ktl` 只是第三方容器，底层明文依赖社区（kasnria001）对原厂 secure image 的解密，方法未公开。

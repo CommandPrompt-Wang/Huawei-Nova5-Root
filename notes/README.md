@@ -15,6 +15,7 @@
 | [07-lessons-and-references.md](07-lessons-and-references.md) | 经实测验证的经验教训、参考资料、仓库产物索引 |
 | [08-selinux-policy-edit.md](08-selinux-policy-edit.md) | SELinux 策略编辑：路线 1（COW 策略编辑）与路线 3（sucompat 接管 `setenforce` 并控制路线 1 的 permissive 状态）、`u:r:ksu:s0` 域、交互式 `su` 的 fd wrapper 修复、模块启用验证（Zygisk Next 可用，LSPosed 不可行） |
 | [09-vector-adaptation.md](09-vector-adaptation.md) | Vector 在 HarmonyOS 上的适配：跳过 system_server 注入、app 进程直连 daemon、新增的 SELinux 规则、Windows 构建修正、测试结果与管理器现状 |
+| [10-future-work-2027.md](10-future-work-2027.md) | 未来（可能）的工作：不拆机前提下的工程机 9.1 离线准备（内核源码、SukiSU/RKSU 内核、引导链校验测试镜像、回滚判定），以及零售机的 Maple 适配 |
 
 ## 原始记录
 
@@ -27,6 +28,7 @@
 | [appendix/2026-12-26-to-27-route1-selinux-work-log.md](appendix/2026-12-26-to-27-route1-selinux-work-log.md) | 路线 1 SELinux 策略编辑与 LSPosed 排查的工作日志，含 avtab 哈希、prmem 只读、CFI 三处问题的定位过程 |
 | [appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md](appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md) | EMUI 9.1 直刷失败（黑屏、无 eRecovery/fastboot）与 COM1.0 + 完整 2.0.291 回刷恢复的记录；含电池与连接干扰、HUT 流程核对、恢复后重新提权与动态管理器 |
 | [appendix/2027-01-01-kirin-loader-unlock-analysis.md](appendix/2027-01-01-kirin-loader-unlock-analysis.md) | Kirin 710/810/970 fastboot loader 对比：710 的原厂解锁处理器与被打桩的 `isec_userlock_check`、810 缺少解锁处理器、nvme `FBLOCK` 更正与 `USRKEY` 写回实验 |
+| [appendix/2027-01-01-eng91-readonly-recon.md](appendix/2027-01-01-eng91-readonly-recon.md) | 工程机 9.1.1.110 只读侦察：`libBootloaderOeminfo` 与 oeminfo 0x5f、TEE 客户端/TA 初步枚举、810 xloader 明文（Thumb-2）的 "sec verify" 路径分析 |
 
 ## 参考资料存档
 
