@@ -26,6 +26,7 @@
 | [appendix/2026-12-24-to-26-work-log.md](appendix/2026-12-24-to-26-work-log.md) | COM1.0、fastboot 分区恢复、root 和 SukiSU 适配过程的工作日志 |
 | [appendix/2026-12-26-to-27-route1-selinux-work-log.md](appendix/2026-12-26-to-27-route1-selinux-work-log.md) | 路线 1 SELinux 策略编辑与 LSPosed 排查的工作日志，含 avtab 哈希、prmem 只读、CFI 三处问题的定位过程 |
 | [appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md](appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md) | EMUI 9.1 直刷失败（黑屏、无 eRecovery/fastboot）与 COM1.0 + 完整 2.0.291 回刷恢复的记录；含电池与连接干扰、HUT 流程核对、恢复后重新提权与动态管理器 |
+| [appendix/2027-01-01-kirin-loader-unlock-analysis.md](appendix/2027-01-01-kirin-loader-unlock-analysis.md) | Kirin 710/810/970 fastboot loader 对比：710 的原厂解锁处理器与被打桩的 `isec_userlock_check`、810 缺少解锁处理器、nvme `FBLOCK` 更正与 `USRKEY` 写回实验 |
 
 ## 参考资料存档
 

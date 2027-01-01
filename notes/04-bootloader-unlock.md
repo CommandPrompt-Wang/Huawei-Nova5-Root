@@ -67,6 +67,17 @@ board fastboot 中可用的 OEM 命令包括 `oem ktoolver`（返回 `Kirin-Tool
 
 附带结论：临时 FB 解锁确实能绕开 recovery 侧的 `vrl` 检查、把 9.1 写入 flash，但"写入成功"不等于"能启动"；即使这步能启动，原计划中后续的 nvme 解锁与 USB 驱动移植也都还没到可以验证的阶段，研究在此停止。
 
+## Kirin 710 与 810 的 fastboot 解锁路径（2027-01-01 分析）
+
+对 Kirin-Tool 的 710/810 loader 解开对比（`.ktl` 为其自有第三方容器，载荷为明文 AArch64；原厂 secure image 的解密由社区完成，具体方法尚不清楚），得到 810 无法解锁的直接原因：
+
+- **710 保留华为原厂的解锁处理器**：命令表中 `oem unlock` / `flashing unlock` → `usr_fastboot_unlock`（检查状态 → `isec_userlock_check` 校验解锁码 → `oeminfo_lock_stat_write` 写锁状态 → `comm_write_misc_msg(6)` → `reboot_factory`），`oem relock` → `usr_fastboot_relock`。
+- **Kirin-Tool 的 710 loader 带有补丁**：`isec_userlock_check` 符号大小为 0x294，函数头两条指令实际被改为 `mov w0,#0; ret`，使解锁码校验恒通过——因此其发送的 `UUUU…`（16 个 `U`）同样可通过。屏幕 banner 亦被改为 `Kirin-Tool`。970 的 loader 中同一函数未打桩，也无 `Kirin-Tool` 字样。
+- **810 无解锁处理器**：`oem unlock`/`flashing unlock` 仅存在于权限白名单数组中，无 name→handler 配对项；oem 分发器的子命令表（15 + 26 项）同样不含 unlock，未匹配即返回 `FAILinvalid command`。解锁流程字符串（`already fastboot unlocked`、`check password failed`、`userlock_hamc`、`oeminfo_lock_stat_write` 等）在 810 中计数均为 0。锁状态权限检查函数仍存在（对应 710 的 `fastboot_cmd_lock_state_chk`），但白名单含其名字而分发器无 handler，结果仍是 invalid command。
+- 对照 Kirin-Tool 的 UI：`UpdateSecurityUI` 仅对 hisi710/970/980/990 显示 Unlock Bootloader，810 不显示；其解锁方式为"先加载 RAM fastboot，再发送 `oem unlock UUUUUUUUUUUUUUUU`"。
+
+结论：810 并非"锁状态不允许"，而是该 fastboot 构建不含解锁处理器；解锁 810 需要一份仍含 `usr_fastboot_unlock`、且能通过芯片验签加载的 fastboot（工厂/工程版本），公开渠道暂无。细节见 [appendix/2027-01-01-kirin-loader-unlock-analysis.md](appendix/2027-01-01-kirin-loader-unlock-analysis.md)。
+
 ## 降级包存档
 
 考虑到华为可能修补降级通道（例如停止对旧版本包的校验放行、下架固件下载源），或者固件下载站点失效，已将研究中用到的降级包存档到百度网盘：
@@ -94,13 +105,13 @@ board fastboot 中可用的 OEM 命令包括 `oem ktoolver`（返回 `Kirin-Tool
 
 ### nvme 中的旧项目
 
-`nvme` 中仍保留 FBLOCK、WVLOCK、USRKEY 三个 NV 项目，每个项目有多份副本。FBLOCK（NV 索引 0x138）的值为 1，表示锁定；WVLOCK 和 USRKEY（索引 0x13b）的值为 `0x55` 占位。这些项目在 EMUI 8/9 时代用于存放解锁状态，当前的 bootloader 不再读取它们。
+`nvme` 中仍保留 FBLOCK、WVLOCK、USRKEY 三个 NV 项目，每个项目有多份副本。零售机 2.0.291 的 FBLOCK（NV 索引 0x138）值为 1（锁定），工程机 9.1.1.110 为 0（与其 `bootlock=unlocked` 一致）；WVLOCK 和 USRKEY（索引 0x13b）两台均为 `0x55` 占位。这些项目在 EMUI 8/9 时代用于存放解锁状态。
 
-这里有一个值得注意的历史包袱。在 EMUI 8/9 时代，`oem unlock <code>` 的解锁流程会把用户持有的 16 位解锁码写入 WVLOCK/USRKEY，解锁状态由这对值承载。从 Kirin 970 起校验改走 `oeminfo` 的 HWSB/RSA，到了 HarmonyOS 2.0 时代，nvme 里的这对值只剩下 `0x55` 占位——也就是说，在系统升级的过程中，原本记录解锁码的 NV 数据已经被新固件覆盖，当年的解锁码大概率无法找回。
+这一设计带有历史包袱。在 EMUI 8/9 时代，`oem unlock <code>` 的解锁流程会把用户持有的 16 位解锁码写入 WVLOCK/USRKEY，解锁状态由这对值承载。从 Kirin 970 起校验改走 `oeminfo` 的 HWSB/RSA，到了 HarmonyOS 2.0 时代，nvme 中的这对值仅剩 `0x55` 占位——即在系统升级过程中，原本记录解锁码的 NV 数据已被新固件覆盖，当年的解锁码大概率无法找回。
 
-不过与 `fastboot` 等受签名保护的分区不同，nvme 没有已知的分区级签名校验，root 下可以对它写入任意内容。原先打算在降级到 EMUI 9.1 后尝试 nvme 解锁：写入任意值再走 `oem unlock` 流程。但 2026-12-31 的 9.1 直刷没有启动成功，这个实验没有进行。
+不过与 `fastboot` 等受签名保护的分区不同，nvme 没有已知的分区级签名校验，root 下可对其写入任意内容。2027-01-01 在工程机 9.1.1.110 上执行了该实验：先备份 nvme（SHA256 `e900fcac…db3a08`），将 `USRKEY` 写为 `SHA256("1145141919810398")`（7 个活动块各 36 字节，重算 CRC，verify 通过；FBLOCK、WVLOCK 未动），dd 写回并回读校验；`adb reboot bootloader` 后 `oem unlock 1145141919810398` **仍返回 `invalid command`**，lock-state 不变；随后系统正常启动（说明启动链不校验 USRKEY）。已 dd 还原原始 nvme。据此，9.1.1.110 上 `USRKEY`/`WVLOCK` 已无实际作用，与"970 起解锁校验改走 oeminfo 的 HWSB/RSA"一致。
 
-这能否奏效取决于两个未验证的问题：一是 EMUI 9.1 的 bootloader 校验解锁码时是否只比对这个值本身（如果是，写入什么都能过），还是与芯片内的派生数据（如 die ID、RPMB 或安全核中的记录）做绑定校验（如果是，任填的码会被拒绝）；二是 HarmonyOS 2.0 期间是否通过热补丁或 `oeminfo` 里的新状态项留下过"曾经锁定"的记录，使降级后的旧 bootloader 拒绝任何 nvme 解锁。这两个问题都可以在拿到 root 的前提下通过实验回答（先 dump 完整 nvme 与安全状态、在降级后的 9.1 上写入试探值并观察 `oem unlock` 的报错行为），本研究未做实验。
+另一方面，810 的 board fastboot 里本来就没有解锁处理器（见上文 710/810 对比），所以即使 nvme 字段还在，也没有命令路径会用到它。9.1.1.110 与 9.1.1.185 的 bootloader 是否相同未验证。
 
 ### oeminfo 中的状态项
 

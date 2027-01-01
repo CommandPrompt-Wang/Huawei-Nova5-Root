@@ -36,6 +36,7 @@
 | 2026-12-26 | 修复 `adb shell` 下的 `su`；解决两处导致设备重启的稳定性问题；测量当前 root 的能力边界；dump 分区并分析 bootloader 的锁机制。 | root 在 `adb shell` 下可用；确认锁状态和密钥位于安全世界，Android 侧的 root 无法触及。 |
 | 2026-12-26 至 12-27 | 在 4.14 模块中实现 SELinux 策略编辑（prmem 只读内存的 COW 方案），创建 `u:r:ksu:s0` 域并验证模块启用。 | `ctl.start/ctl.stop` 可用，Zygisk Next 注入正常；LSPosed 1.9.2/2.2.3 均在 system_server 加载框架 dex 时失败（Maple runtime 兼容性问题），与 SELinux/root 无关。见 [08-selinux-policy-edit.md](08-selinux-policy-edit.md)。 |
 | 2026-12-31 | 先用同版本 2.0.291 全量预演验证恢复通道；随后通过 COM1.0 临时 FB 解锁 + Full OTA 直刷 EMUI 9.1（9.1 ptable、完整包、工程机 9.1 VRL 对）→ 黑屏、无 eRecovery/fastboot；最后用 COM1.0 + 完整 2.0.291 包 + 原厂 VRL 对回刷恢复，并重新提权。 | 降级法基本被否决（根因未定位）；恢复通道再次验证；关键前提是电池与连接可靠。详见 [appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md](appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md)。 |
+| 2027-01-01 | 反汇编对比 Kirin 710 / 810 / 970 的 fastboot loader（Kirin-Tool 的明文 loader）；在工程机 9.1.1.110 上做 nvme 只读解析、`USRKEY` 写回实验与 `oem unlock` 测试。 | 810 的 loader 不含解锁处理器（`oem unlock` 只留在白名单，无 handler）；710 有华为原厂 `usr_fastboot_unlock`，但其 `isec_userlock_check` 被改成 `mov w0,#0; ret` 恒过；nvme 更正：工程机 `FBLOCK=0`、零售机 `1`，且 `USRKEY` 写入无效后已还原。详见 [appendix/2027-01-01-kirin-loader-unlock-analysis.md](appendix/2027-01-01-kirin-loader-unlock-analysis.md)。 |
 
 ## 阅读顺序
 

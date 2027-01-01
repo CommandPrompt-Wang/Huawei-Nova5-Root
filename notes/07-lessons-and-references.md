@@ -27,6 +27,9 @@
 - **不要用 root 向 `fastboot`、`vbmeta` 等分区写入非官方镜像**，写入后设备无法启动。
 - **版本回滚检查位于引导链最底层**，recovery 分区同样不允许写入更旧的镜像。
 - **降级到 EMUI 9.1 在本机实测无法启动（2026-12-31）**：临时 FB 解锁 + Full OTA 直刷 9.1 ptable/完整包/工程机 VRL 对后设备黑屏、无 eRecovery/fastboot；随后通过 COM1.0 + 完整 2.0.291 包 + 原厂 VRL 对恢复。根因未定位。此前关于"熔断设备降级后 USB 2.0/快充/fastboot 失效"的说法只是推测，未得到验证（9.1 没有启动到可观察 USB 的阶段）。详见 [appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md](appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md)。
+- **810 的 fastboot 构建不含 `oem unlock` 处理器**（2027-01-01 对 Kirin-Tool loader 的分析）：`oem unlock`/`flashing unlock` 字符串仅存在于权限白名单，无 name→handler 配对项；oem 子命令分发器未匹配即返回 `FAILinvalid command`。710 的 fastboot 含华为原厂 `usr_fastboot_unlock`，而 Kirin-Tool 的 loader 将 `isec_userlock_check` 头两条指令改为 `mov w0,#0; ret` 使校验恒通过（符号表大小仍为 0x294），故任意 16 位码均可解锁（其发送 16 个 `U`）。970 的 loader 中同一函数未打桩，无 `Kirin-Tool` 字样。解锁 810 需要含解锁处理器且能通过验签的 factory/eng fastboot，公开渠道暂无。详见 [appendix/2027-01-01-kirin-loader-unlock-analysis.md](appendix/2027-01-01-kirin-loader-unlock-analysis.md)。
+- **nvme 的 FBLOCK 与 FB 解锁状态相关**：零售机 2.0.291 `FBLOCK=1`，工程机 9.1.1.110 `FBLOCK=0`（与其 `bootlock=unlocked` 一致）。在工程机上将 `USRKEY` 写为 `SHA256(code)`（重算 CRC）后 `oem unlock` 仍返回 `invalid command`、系统仍正常启动——9.1.1.110 的 `USRKEY`/`WVLOCK` 属遗留字段（与"970 起校验走 oeminfo HWSB/RSA"一致）。
+- **EMUI 9.1 无 fastbootd**：`adb reboot fastboot` 会回到系统（9.1 无动态分区/super）；进 bootloader 的 fastboot 用 `adb reboot bootloader`。
 - **较新的系统在重启或升级后会把 bootloader 锁恢复为锁定状态**，在旧系统上取得的解锁状态不能延续到新系统。
 
 ### COM1.0 加载链
@@ -67,6 +70,7 @@
 - COM1.0 工具：[Kirin-Tool](https://github.com/kethily-daniel/Kirin-Tool)、[PotatoNV](https://github.com/mashed-potatoes/PotatoNV)、[Huawei-Unlock-Tool](https://github.com/werasik2aa/Huawei-Unlock-Tool)（仅适用于 EMUI 8/9）
 - 固件：[Huawei Firm Finder](https://professorjtj.github.io/v2/)、[HiSuite Proxy](https://github.com/ProfessorJTJ/HiSuite-Proxy)
 - 降级与解锁流程参考：[知乎，《借助HiSuite Proxy与Kirin-Tools，实现华为麒麟设备系统降级、无解锁码解锁BL并刷入GSI安卓镜像》](https://zhuanlan.zhihu.com/p/2093827976853041468)
+- 固件解密/加载器：[TASZK US-21 "How To Tame Your Unicorn"](https://raw.githubusercontent.com/TaszkSecLabs/presentations/main/US-21-Komaromy-How-To-Tame-Your-Unicorn.pdf)（xloader 可解密固件；≤970 可从 EFUSE 区域 dump AES 密钥，≥980 只能把设备当解密 oracle）、[commonriskpro/Hisi970-Xloader-RE](https://github.com/commonriskpro/Hisi970-Xloader-RE)（用已解密的 xloader 解密盘上 fastboot 并读出的研究）、[map220v/kirin710_bootrom_exploit](https://github.com/map220v/kirin710_bootrom_exploit)、[yc580/huawie-Hisi-nvme-toolkit](https://github.com/yc580/huawie-Hisi-nvme-toolkit)（HisiNve-Py，离线 nvme.img 读写）
 
 上述文章类参考资料的离线存档（HTML 与 Markdown，含图片）见 [archived/README.md](../archived/README.md)；路线 3 源码、Zygisk 探针与路线 1 规则集开发中间版本等本机实验产物也已归档到同一目录。
 
