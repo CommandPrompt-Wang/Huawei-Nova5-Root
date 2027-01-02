@@ -1,6 +1,6 @@
 # Huawei Nova 5 (SEA-AL00) Root
 
-本仓库整理华为 nova 5 `SEA-AL00`（Kirin 810，HarmonyOS 2.0.291，内核 4.14.116）的临时 root 方案、COM1.0 救砖工具和研究笔记。
+本仓库整理华为 nova 5 `SEA-AL00`（Kirin 810）的临时 root 方案、COM1.0 救砖工具和研究笔记：零售机为 HarmonyOS 2.0.291（内核 4.14.116），另有一台 EMUI 9.1.1.110 工程机（内核 4.9.154，见 [notes/10-future-work-2027.md](notes/10-future-work-2027.md)）。
 
 研究的结论是：设备可以通过 CVE-2023-6241 获得临时 root，并以 late-load 方式运行 SukiSU-Nova（KernelSU）。直接解锁 bootloader 的路径（`oem unlock`、华为私钥签名、写入分区）全部不可行。2026-12-31 实测了最后一条组合路径——临时解锁 fastboot 后直刷 EMUI 9.1——刷完后设备黑屏、无 eRecovery/fastboot；随后用 COM1.0 加载 board fastboot 回刷完整 2.0.291 恢复。**降级法基本被否决**，详见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。
 
@@ -23,7 +23,7 @@
 - **Xposed 框架需要完整 ko。** 基础模块的 `su` 停留在 `u:r:shell:s0` 域，模块启用流程所需的 `ctl.start`、`ctl.stop` 被 SELinux 拒绝。改用完整模块 `kernelsu_signed_selinux.ko`（合并了路线 1 与路线 3）后，`su` 域为 `u:r:ksu:s0`，`ctl.start/ctl.stop` 可用，软重启可完成，Zygisk Next 注入正常，`setenforce 0/1` 也能真正切换整份策略的 permissive 状态；交互式 `su` 可正常使用。LSPosed 因无法兼容 HarmonyOS 的 Maple runtime 而不可用。我们更换并适配了 [Vector 实现](https://github.com/CommandPrompt-Wang/Vector)，但是 system_server 目前仍然没有实现注入。**因此 Xposed 实现也是特供的**；详见 [notes/09-vector-adaptation.md](notes/09-vector-adaptation.md)。
 - **bootloader 保持锁定。** 设备的 eFuse 已熔断；`oem unlock` 已从固件中移除；USER Lock 在系统侧固定为锁定；FB Lock 的解除依赖华为私钥签名的 `slock`。`vrl` 把可启动的最低版本限制在 102.0.0.291，dload、HiSuite Proxy 和 HiSuite 官方回滚三种降级方式都被拒绝；2026-12-31 改用 COM1.0 临时 FB 解锁 + Full OTA 直刷 EMUI 9.1（ptable + 完整包 + 工程机 VRL 对），刷后黑屏、无 eRecovery/fastboot，随后回刷 2.0.291 恢复——**降级法基本被否决**，根因未定位，见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。研究中用到的 HarmonyOS 2.0.291 与 EMUI 9.1 降级包已存档到百度网盘（链接见同一文档）。
 - **COM1.0 加载链可用，但前提是物理连接可靠。** 在测试点短接和三代工程线的配合下，可以把 xloader、uce 和 fastboot 加载到 RAM，用于测试 OEM 命令或在分区损坏/降级失败后恢复设备；2026-12-31 曾用它 + 完整 2.0.291 包恢复 9.1 失败状态。电池松动时上传全部 ACK 也不会有 fastboot，详见 [notes/03-com10-rescue.md](notes/03-com10-rescue.md)。
-- **已收得一台 EMUI 9.1.1.110 工程机（log 构建），研究进行中。** 该机为工程固件（FB 解锁、`oemmode=rd`、工程 init），是旧固件引导链与锁定判定的实物参照。主要制约是容错空间小：手上没有对应的工程固件包；9.1 零售包虽含 `ENG_SYSTEM`/`ENG_VENDOR` 等工程 overlay，但其与工程状态之间的切换机制未查明，写坏后没有镜像可恢复，救砖过程本身也可能覆盖工程状态。工程机流通极少、可对照的样机与资料稀缺，研究进度缓慢，暂无新结论。背景见 [notes/04-bootloader-unlock.md](notes/04-bootloader-unlock.md)。
+- **已收得一台 EMUI 9.1.1.110 工程机（log 构建），2027-01-02 完成一轮验证。** 该机为工程固件（FB 解锁、`oemmode=rd`、eng overlay）。CVE-2023-6241 在其 4.9.154 内核上同样成立：**JITBreak 已适配并在设备上验证走通**（任意物理读写 → cred → SELinux bypass → root），是该机当前可用的 root 方案。**KernelSU 在 9.1 上不可行**：内核镜像的导出符号表（`__ksymtab`/`__kcrctab`）整段为 0 且 `.rodata` 受 HKIP 保护，LKM 无法加载；内置内核（RKSU/SukiSU）被启动校验拦住——bootloader 校验镜像自带的华为签名（未签名内核 `dd` 后无法启动，`fastboot flash` 只认更新包里的签名 KERNEL）。已验证 kernel 分区的备份与恢复流程（185→110 dd）。其它：9.1 无动态分区（进 fastboot 用 `adb reboot bootloader`）；fastboot 只读命令面已黑盒探明；RAM 扫描无 fastboot 明文；锁状态来自 HMAC 保护的 oeminfo，ROM 侧无杠杆。详见 [notes/10-future-work-2027.md](notes/10-future-work-2027.md)（原始数据见 `notes/appendix/` 下 2027-01-02 的附录）。
 
 ## 截图
 

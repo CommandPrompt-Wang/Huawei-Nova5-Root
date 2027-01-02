@@ -37,17 +37,20 @@
 - 取 HwFans 的 `SEA_AL00_TL00_PIE_EMUI9.1.1_opensource`（华为官网发布的 EMUI 9.1.1 内核源码），确认版本为 4.9.154 并核对编译配置。
 - 构建 stock 内核，与工程机 dump 的 `eng91_kernel.bin` 对照（版本串、配置、体积），确认可复现。
 - 产出：可刷入的 4.9.154 stock kernel 镜像（`ANDROID!` v0 头、`ramdisk_size=0`、`page=0x800`、gzip 载荷）。
+- **结果（2027-01-02）**：编得出但刷不进。WSL + `merge_orlando_defconfig`（内核自带 defconfig，`GCC_PLUGIN_*`/`HUAWEI_CFI`/`MODULE_SIG`/`CONTEXTHUB_SHELL` 等为关，避开缺插件/缺源码）+ LineageOS GCC 4.9 编出 vmlinux/Image.gz（vermagic `4.9.154 SMP preempt mod_unload modversions aarch64` 与设备一致）；但 `fastboot flash kernel` 只接受华为签名的包格式镜像（4KB 安全头 + `ANDROID!` + AVB0/AVBf），自编镜像 `image verification error`。注意：源码包必须在 Linux/ext4 解压（NTFS 吞掉 12 组仅大小写不同的文件）；用设备 `/proc/config.gz` 直接编会撞缺插件/缺源码。
 
 ### 1.3 SukiSU / RKSU 内核
 
 - 方案 A（对照）：KernelSU_on_Huawei 的 `SEA-AL00-TL00_EMUI9.1_RKSU.img`，已核对为 4.9.154 + 内置 KernelSU。
 - 方案 B（自编）：官方 9.1.1 源码 + SukiSU-Nova（non-GKI 集成）构建 4.9.154 内核，并准备对应管理器。
 - 记录两者 SHA256、版本串与配置差异。
+- **结果（2027-01-02）**：判定不可行。`SEA-AL00-TL00_EMUI9.1_RKSU.img`（含 KernelSU ×224）核对无误，但 `fastboot flash kernel` 被签名校验拒（`image verification error`）；从 Android root `dd` 写入 → bootloader 启动失败（panic/WDT→fastboot）。没有华为私钥，内置内核装不上。
 
 ### 1.4 用于验证引导链校验的测试镜像
 
 - 由 stock 内核镜像出发，只修改一个无害的版本串（不改变功能），重打包为测试 kernel。
 - 记录改动点与 SHA256，供后续判断引导链是否校验未签名的 boot 镜像。
+- **结果（2027-01-02）**：无需再构造测试镜像——`dd` 实验已给出答案：bootloader 校验**镜像自带的华为签名**，不绑 vbmeta digest。证据：9.1.1.185 包 KERNEL（不同 build 的签名镜像）fastboot 刷入后正常启动；未签名内核 dd 后无法启动；.110 原厂内核 dd 回去能启动。
 
 ### 1.5 回滚与判定
 
@@ -57,6 +60,7 @@
   - 测试内核能启动 → FBLOCK 解锁已足够，引导链不校验未签名 boot 镜像 → 进入 1.3 的内核测试。
   - 不能启动 → USER Lock 的引导校验生效；解锁 USER Lock 需要 COM1.0（拆机）或 9.1 代 810 明文 fastboot（目前没有）→ 暂停，先恢复设备。
 - 前置确认：设备测试前读取 `oem lock-state info` 与 `ro.boot.*`，记录状态。
+- **结果（2027-01-02）**：备份与恢复流程已实测。`91eng\kernel_backup_20270102.bin`（25,165,824 B，MD5 `3f16ff37…892cd080` = `eng91_kernel.bin`）；恢复路径 = `fastboot flash kernel <对应版本更新包的 KERNEL>`（签名包格式）或"另一内核上用 JITBreak 拿 root 后 `dd` 回原厂内核"（185→110 流程已验证两次）。
 
 ### 1.6 ROM 侧接口排查（优先：libBootloaderOeminfo / oeminfo 0x5f）
 
@@ -72,11 +76,13 @@
 - 用 9.1 内核 4.9.154 + Mali r16p0 的 CVE-2023-6241 路径（影响范围 r11p0–r25p0）评估移植 2.0.291 的 exploit，目标为内核 R/W。
 - 拿到内核 R/W 后扫描物理内存中启动时解密出来的 fastboot 明文残留（重点区间 `0x19000000-0x1fffffff`，即 `0x1C000000` 的 fastboot 装载地址所在）；注意 uptime 越久越可能被复用，需重启后立即扫描，并先确认该区间是否被内核保留。
 - 同时检查 `pstore`、`bootfail_info`、`dfx` 等是否留有 bootloader 阶段的内存/日志。
+- **结果（2027-01-02）**：JITBreak 9.1 完整走通（物理 R/W、cred/root、SELinux bypass、add_key，设备实测；详见 [appendix/2027-01-02-emui91-jitbreak-validation.md](appendix/2027-01-02-emui91-jitbreak-validation.md)）。RAM 扫描低位大部分 + 高位 4.5GB 全部：**无 fastboot 明文**（`ANDROID!` 为 OTA 元数据、成组命中为 cmdline 副本/exploit needle 自命中）；`bootfail_info` 仅旧 crash 记录。教训：不要扫 `0xe0000000–0x100000000`（外设/保留区，曾致设备失联）。KernelSU 三条路线（LKM/内置内核/hkip debugfs）均判定不可行。
 
 ### 1.8 9.1 stock fastboot 黑盒命令探测
 
 - 9.1.1.110 stock fastboot 是密文，按黑盒方式探测命令面：用 710/810 白名单里的 oem 子命令逐个试（`oem oeminforead`、`oem get-bootinfo`、`oem frp-erase`、`oem poweronlock_unlock`、`oem check-image`、`oem getencryptsn`、`oem check-rootinfo` 等），记录可用命令与返回信息。
 - 只发送查询/信息类命令，不写分区；如发现可读 oeminfo/锁状态的命令，记录结果并与 1.6 的 oeminfo 清单对照。
+- **结果（2027-01-02）**：进入方式为 `adb reboot bootloader`（9.1 无动态分区、无 fastbootd，`adb reboot fastboot` 只是普通重启）。可用只读命令：`oem lock-state info / get-bootinfo / check-rootinfo / get-build-number / get-sn / get-product-model / get_key_version / get_poweronlock_info(=unlock) / get_socid / get_sub_socid / get_flash_count / get_nv_count / battery_present_check / getencryptsn / check-image(=verify fail)`；`oem oeminforead` 需 `<oem_nv_item>-<n>` 语法，970 的 item 表不被 9.1 认。`flash` 命令通但只认华为签名包格式。
 
 ## 2. 设备实验（离线准备完成后，需确认）
 
@@ -85,7 +91,9 @@
 3. 成功则刷入 1.3 的内核 → 安装管理器（RKSU 对应 KernelSU v3.0.0-30-legacy 管理器；SukiSU-Nova 对应其发布）→ 验证 `su` 与模块；
 4. 失败则立即回刷 `eng91_kernel.bin`；若无法进入 fastboot，只能拆机走 COM1.0（本轮不做）。
 
-## 3. 另一条线：Maple 与 Xposed 适配（零售机 2.0.291）
+**实际执行（2027-01-02，工程机）**：演变为"dd 实验"。备份 kernel 分区后：`fastboot flash kernel` 自编/RKSU 镜像均被签名校验拒；`fastboot flash kernel <9.1.1.185 包 KERNEL>` OKAY 且能启动（user 内核，eng layer 暂失）；用 JITBreak（.185 偏移）从 shell 拿 root `dd` 回 .110 eng 内核恢复（两次验证）。`dd` 未签名 RKSU 内核 → 启动失败进 fastboot，同流程恢复。结论：换内核只能用华为签名的包格式镜像；日常 root 用 JITBreak（每次开机运行，in-process su daemon）。
+
+## 3. 另一条线：Maple 与 Xposed 适配（零售机 2.0.291）——已放弃（2027-01-02 用户决定）
 
 - 复现 LSPosed/Vector 在 system_server 的失败现场，确认 system_server 的 Maple 加载路径（mygote、`libmaplecore-all.so`、`libandroidmpl-rt.so`）。
 - 在 Maple 运行时中寻找 ArtMethod/entrypoint 的等价结构或可注入点，替换 LSPlant 对 ART 的假设。
@@ -95,20 +103,23 @@
 ## 4. 状态
 
 - [x] 1.1 810 xloader 反汇编与解锁函数比对（剩余：910i/910 侧、`0xcff22000` 命令语义）
-- [ ] 1.2 9.1.1 源码构建 stock 内核
-- [ ] 1.3 SukiSU / RKSU 内核镜像
-- [ ] 1.4 引导链校验测试镜像
-- [ ] 1.5 回滚与前置确认
-- [ ] 1.6 ROM 侧接口排查（libBootloaderOeminfo / oeminfo 0x5f 优先）
-- [ ] 1.7 物理内存残留（内核 R/W）
-- [ ] 1.8 9.1 stock fastboot 黑盒探测
-- [ ] 2 设备实验
-- [ ] 3 Maple 适配
+- [x] 1.2 9.1.1.110 内核源码与基线内核（编得出；刷入被华为签名校验拦）
+- [x] 1.3 SukiSU / RKSU 内核镜像（判定不可行：无华为私钥）
+- [x] 1.4 引导链校验测试镜像（结论：校验镜像自带签名，不绑 vbmeta digest）
+- [x] 1.5 回滚与判定（备份 + 185→110 dd 恢复流程验证）
+- [x] 1.6 ROM 侧接口排查（libBootloaderOeminfo / oeminfo 0x5f 优先）（0x5f 缺失；TA 全映射无 secboot/fastboot 相关；oeminfo 目录表解析；结论：ROM 侧无杠杆，且 bootloader HMAC 挡写）
+- [x] 1.7 物理内存残留（内核 R/W）（JITBreak 走通；无 fastboot 明文；KernelSU 不可行）
+- [x] 1.8 9.1 stock fastboot 黑盒探测（命令面已记录）
+- [x] 2 设备实验（结论：自编/未签名内核不可装；JITBreak 为可用 root 方案）
+- [x] 3 Maple 适配（暂时决定放弃）
 
 ## 5. 进展
 
 - 2027-01-01：完成只读侦察（未重启、未写分区），记录见 [appendix/2027-01-01-eng91-readonly-recon.md](appendix/2027-01-01-eng91-readonly-recon.md)。
   - 1.6 部分：确认防盗 HIDL 服务存在；root 下调用 `check_Bootloader_Lock()` 返回 0，但 logcat 显示 oeminfo item 0x5f（95）不存在，`check` 的 0 是读取失败后的默认值，不是有效锁状态；TA 与客户端枚举完成一部分，未见 secboot/fastboot 解密相关的 TA。
+- 2027-01-02：JITBreak 9.1 设备验证走通；KernelSU 三条路线（LKM / 内置内核 / hkip debugfs）判定不可行；fastboot 命令面探测、RAM 扫描（无 fastboot 明文）、bootloader 日志分析（hwdog_certify 锁状态来自 HMAC 保护的 oeminfo）、970 明文 fastboot 的 hwdog_certify TLV 解析开场。记录见 [appendix/2027-01-02-emui91-jitbreak-validation.md](appendix/2027-01-02-emui91-jitbreak-validation.md)。
+  - 1.6 补完：TA→客户端全映射（无 secboot/fastboot 相关 TA）、/eng 与 lshal/service list 枚举（`oeminfo_gamma` 仅 LCD gamma 工具）、oeminfo item 目录表首遍解析（32B 记录，0xb240 起，48MB 处镜像副本；无 0x5f）。结论：ROM 侧无锁状态杠杆，且 bootloader HMAC 挡写 → 1.6 关闭。
+  - Maple 适配线经用户决定放弃。
   - 1.1 部分：810 xloader / uce 已解出明文；xloader 为 Thumb-2（AArch32，0x22000，入口 0x23154），ELF 结构、分区表、`sec verify` 调用关系已理出（详见附录 §3.1–3.3、§3.6–3.13）。未发现 AES/SHA-256 常量、ARM 加密扩展指令或 SMC/HVC——xloader 本地不做对称解密；读 vrl/fastboot 分块后会调 `0x238bc` 向 `0xbdf30600` 写命令 `0xcff22000`（疑似交给 boot 阶段安全引擎/TEE 处理），其实体与命令语义、AES 算法/密钥来源、hisee/trustfirmware 角色仍待确认（离线可得材料里查不到这些常量）。
   - 1.1 追加（2027-01-01 晚）：公开资料（Hexacon 2022 HARA KIRIN）确认 810 的 xloader signed+encrypted、密钥只在 crypto engine、固件靠 device-as-oracle 取明文；`0xbdf30600` 邮箱同一份代码也出现在公开的 Kirin 810 BootROM dump（Zenofex/SoC-BootROMs）里 → 是 SEB/加密引擎接口（附录 §3.15）。
   - 1.1 追加（2027-01-01 晚）：只读 dump 本机裸 LUN `sda`（2 MiB）找到 xloader 原始区：`xloader`（密文；头与 9.1.1.185 包内 XLOADER 只差 294/4096 签名区，payload 同样 0x29000）+ `uce`（0x29000 处的记录组，头与 `uce.bin` 匹配）+ `xloader_inse`（**明文 ELF**，0x11000、e_entry 0x23154、build 2019-03-26，带 `hisee_boot`/`inse_*` 串；inSE = integrated Secure Element）。10.1.0 的明文 xloader 与 9.1 系列不同版（记录组 0x28000）。`xloader_inse` 是否本机正常启动所用未确认（附录 §3.17）。

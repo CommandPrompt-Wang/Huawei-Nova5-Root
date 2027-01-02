@@ -29,6 +29,8 @@
 | [appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md](appendix/2026-12-31-emui91-downgrade-failure-and-rescue.md) | EMUI 9.1 直刷失败（黑屏、无 eRecovery/fastboot）与 COM1.0 + 完整 2.0.291 回刷恢复的记录；含电池与连接干扰、HUT 流程核对、恢复后重新提权与动态管理器 |
 | [appendix/2027-01-01-kirin-loader-unlock-analysis.md](appendix/2027-01-01-kirin-loader-unlock-analysis.md) | Kirin 710/810/970 fastboot loader 对比：710 的原厂解锁处理器与被打桩的 `isec_userlock_check`、810 缺少解锁处理器、nvme `FBLOCK` 更正与 `USRKEY` 写回实验 |
 | [appendix/2027-01-01-eng91-readonly-recon.md](appendix/2027-01-01-eng91-readonly-recon.md) | 工程机 9.1.1.110 只读侦察：`libBootloaderOeminfo` 与 oeminfo 0x5f、TEE 客户端/TA 初步枚举、810 xloader 明文（Thumb-2）的 "sec verify" 路径分析 |
+| [appendix/2027-01-01-emui91-jitbreak-recon.md](appendix/2027-01-01-emui91-jitbreak-recon.md) | EMUI 9.1（4.9.154）上的 JITBreak 可行性只读侦察：设备配置要点、9.1 内核源码与 Mali r16p0 的 CVE-2023-6241 代码核对、与 4.14.116 profile 的差异待办 |
+| [appendix/2027-01-02-emui91-jitbreak-validation.md](appendix/2027-01-02-emui91-jitbreak-validation.md) | EMUI 9.1 JITBreak 设备验证走通（物理 R/W、cred/root、SELinux bypass、add_key）；KernelSU 三条路线判定不可行（ksymtab 清空 + rodata 保护 / 华为签名校验 / hkip debugfs 沙箱）；fastboot 命令面、RAM 扫描、bootloader 日志分析 |
 
 ## 参考资料存档
 

@@ -103,3 +103,7 @@ SELinux 绕过必须先于 `add_key`：shell 域的 `add_key` 在绕过前会被
 ## 恢复方法
 
 late-load 的模块在重启后消失，`/data/adb/ksud` 和允许列表在普通重启后保留。恢复时在仓库根目录运行 `get-root.ps1`，脚本会推送所需文件、循环执行 exploit、实时显示完整日志并验证 root；手动步骤见 [root/README.md](../root/README.md)。
+
+## 9.1（4.9.154）上的适用性：不可行
+
+本文的 late-load 路线依赖设备内核的导出符号表与可写签名通道，这些前提在 9.1.1.110（4.9.154）上不成立：内核镜像的 `__ksymtab`/`__kcrctab` 整段为 0（`find_symbol("module_layout")` 直接 `BUG()`），伪造 ksymtab 需写 `.rodata` 而 `HKIP_EARLY_RODATA_PROTECTION` 从物理地址写即 SIGBUS（2.0.291 的解法 `hkip_hvc3(0xC6001033, page)` 需要 EL1，用户态 exploit 无法调用）；内置内核路线（RKSU/SukiSU manual hooks）又被 fastboot/bootloader 的华为签名校验拦住。完整的判定与依据见 [appendix/2027-01-02-emui91-jitbreak-validation.md](appendix/2027-01-02-emui91-jitbreak-validation.md)。9.1 上的可用 root 是 JITBreak 每次开机运行（见同文 §1）。
